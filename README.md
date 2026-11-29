@@ -233,14 +233,16 @@ It includes IFC loading, validation, tessellation, SI normalization, all per-ele
 topology analysis, and global aggregation. It reports cold latency, warm minimum/median/p95/maximum
 latency, and triangle throughput. The input, warm-up count, and measured iteration count make runs
 reproducible; operating-system load and CPU power management can still affect timings.
+The same command also analyzes 1,000 disconnected synthetic triangles by default to track topology
+scaling; use `--fragment-count` to select another deterministic component count.
 
 ## Mesh mathematics and reliability policy
 
 For a triangle with vertices `a`, `b`, and `c`, area is
-`0.5 * ||(b - a) × (c - a)||`; its unit normal is the normalized cross product. A triangle is
-degenerate when its area is no greater than the square of the configured scale-aware length
-tolerance. The effective length tolerance is the larger of `absolute_m` and `relative` multiplied
-by the largest axis-aligned mesh extent.
+`0.5 * ||(b - a) × (c - a)||`; its unit normal is the normalized cross product. For maximum edge
+length `L`, the local degeneracy threshold is
+`max(absolute_m², relative × L²)`. Using a per-triangle scale prevents distant disconnected
+fragments from changing each other's classification.
 
 Signed volume is evaluated with oriented tetrahedra:
 `Σ dot(a - r, (b - r) × (c - r)) / 6`. The reference `r` is each connected component's vertex
@@ -248,11 +250,19 @@ centroid, which makes the calculation stable for meshes translated far from the 
 `vertex_centroid_m` is only the arithmetic mean of vertices; it is not a surface centroid or a
 volume centroid. Surface and volume centroids are not calculated in this phase.
 
+For component maximum extent `L`, signed volume is physically reportable only when its magnitude
+is greater than `max(absolute_m³, relative × L³)`. Exactly zero and numerically negligible closed
+shells therefore retain a diagnostic signed volume but have `volume_m3 = null`. Component reports
+expose the applied threshold, an explicit reliability flag, and deterministic rejection reasons.
+
 `signed_volume_m3` is always a diagnostic value. `volume_m3` is reported only for a single,
 watertight, consistently wound component without degenerate faces, duplicate faces, or
 non-manifold vertices/edges. Each disconnected component retains its own volume result, and
 `component_volume_sum_m3` is supplied when every component is individually valid, but the aggregate
 element volume remains unreliable because shell nesting is not classified.
+
+Current development state, blockers, verified results, and exact next actions are tracked in
+[`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md).
 
 ## Validation boundaries
 

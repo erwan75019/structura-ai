@@ -12,6 +12,7 @@ from structura.geometry.mesh_models import (
     MeshQualityMetrics,
     MeshQualityStatistics,
     MeshTolerance,
+    VolumeReliabilityIssue,
 )
 from structura.geometry.models import (
     CoordinateSpace,
@@ -40,4 +41,5 @@ __all__ = [
     "MeshQualityMetrics",
     "MeshQualityStatistics",
     "MeshTolerance",
+    "VolumeReliabilityIssue",
 ]

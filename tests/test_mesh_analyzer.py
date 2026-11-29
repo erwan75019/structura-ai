@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from structura.geometry import MeshAnalyzer, MeshTolerance
+from structura.geometry import MeshAnalyzer, MeshTolerance, VolumeReliabilityIssue
 from structura.geometry.exceptions import MeshValidationError
 
 FloatArray = NDArray[np.float64]
@@ -141,6 +141,26 @@ def test_degenerate_and_duplicate_faces_are_reported_without_repair() -> None:
     assert result.volume_reliable is False
 
 
+@pytest.mark.parametrize("height", [0.0, 1.0e-12], ids=["zero", "negligible"])
+def test_closed_negligible_volume_shell_is_not_physically_reliable(height: float) -> None:
+    """Closed shells at or below volumetric tolerance are diagnostic only."""
+    vertices, faces = _tetrahedron()
+    vertices[3] = (0.25, 0.25, height)
+
+    result = MeshAnalyzer().analyze(vertices, faces)
+
+    component = result.connected_components[0]
+    assert component.watertight is True
+    assert component.winding_consistent is True
+    assert component.volume_epsilon_m3 == pytest.approx(1.0e-9)
+    assert component.volume_reliable is False
+    assert component.volume_m3 is None
+    assert component.volume_reliability_issues == (VolumeReliabilityIssue.NEGLIGIBLE_VOLUME,)
+    assert result.volume_reliable is False
+    assert result.volume_m3 is None
+    assert VolumeReliabilityIssue.NEGLIGIBLE_VOLUME in result.volume_reliability_issues
+
+
 def test_mesh_with_only_degenerate_faces_has_no_surface_component() -> None:
     """An all-degenerate mesh remains invalid rather than becoming a closed shell."""
     vertices, _ = _tetrahedron()
@@ -216,6 +236,76 @@ def test_disconnected_closed_components_are_reported_individually() -> None:
     assert result.component_volume_sum_m3 == pytest.approx(2.0)
     assert result.volume_reliable is False
     assert result.volume_m3 is None
+    assert result.volume_reliability_issues == (VolumeReliabilityIssue.MULTIPLE_COMPONENTS,)
+
+
+def test_far_separated_fragments_use_local_degeneracy_scales() -> None:
+    """Distance between fragments must not alter their intrinsic triangle quality."""
+    first_vertices, first_faces = _cuboid()
+    second_vertices, second_faces = _cuboid(translation=(2.0e9, 0.0, 0.0))
+    vertices = np.vstack((first_vertices, second_vertices))
+    faces = np.vstack((first_faces, second_faces + len(first_vertices)))
+
+    result = MeshAnalyzer().analyze(vertices, faces)
+
+    assert result.degenerate_face_indices == ()
+    assert result.connected_component_count == 2
+    assert [component.volume_m3 for component in result.connected_components] == pytest.approx(
+        [1.0, 1.0]
+    )
+
+
+def test_isolated_degenerate_fragment_does_not_invalidate_valid_component() -> None:
+    """A valid shell keeps local reliability while mesh aggregation exposes debris."""
+    cube_vertices, cube_faces = _cuboid()
+    debris = np.asarray([(4.0, 0.0, 0.0), (4.0, 0.0, 0.0)], dtype=np.float64)
+    vertices = np.vstack((cube_vertices, debris))
+    faces = np.vstack((cube_faces, (8, 8, 9)))
+
+    result = MeshAnalyzer().analyze(vertices, faces)
+
+    assert result.connected_component_count == 1
+    assert result.connected_components[0].volume_reliable is True
+    assert result.connected_components[0].volume_m3 == pytest.approx(1.0)
+    assert result.component_volume_sum_m3 is None
+    assert result.volume_reliable is False
+    assert result.volume_reliability_issues == (VolumeReliabilityIssue.DEGENERATE_FACES,)
+
+
+def test_fragmented_mesh_preserves_component_level_reliability() -> None:
+    """Valid, open, and zero-volume fragments retain independent diagnostics."""
+    cube_vertices, cube_faces = _cuboid()
+    open_vertices, open_faces = _cuboid(translation=(3.0, 0.0, 0.0))
+    flat_vertices, flat_faces = _tetrahedron()
+    flat_vertices[:, 0] += 6.0
+    flat_vertices[3] = (6.25, 0.25, 0.0)
+
+    vertices = np.vstack((cube_vertices, open_vertices, flat_vertices))
+    open_offset = len(cube_vertices)
+    flat_offset = open_offset + len(open_vertices)
+    faces = np.vstack(
+        (
+            cube_faces,
+            open_faces[2:] + open_offset,
+            flat_faces + flat_offset,
+        )
+    )
+
+    result = MeshAnalyzer().analyze(vertices, faces)
+
+    assert result.connected_component_count == 3
+    valid, open_fragment, flat_fragment = result.connected_components
+    assert valid.volume_reliable is True
+    assert valid.volume_m3 == pytest.approx(1.0)
+    assert open_fragment.volume_reliability_issues == (VolumeReliabilityIssue.OPEN_SHELL,)
+    assert flat_fragment.volume_reliability_issues == (VolumeReliabilityIssue.NEGLIGIBLE_VOLUME,)
+    assert result.component_volume_sum_m3 is None
+    assert result.volume_reliable is False
+    assert set(result.volume_reliability_issues) == {
+        VolumeReliabilityIssue.OPEN_SHELL,
+        VolumeReliabilityIssue.MULTIPLE_COMPONENTS,
+        VolumeReliabilityIssue.NEGLIGIBLE_VOLUME,
+    }
 
 
 def test_translated_mesh_volume_is_numerically_stable() -> None:

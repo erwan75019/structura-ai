@@ -1,6 +1,7 @@
 """Immutable result models for triangular mesh quality analysis."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from math import isfinite
 
 import numpy as np
@@ -33,9 +34,34 @@ class MeshTolerance:
         extent = float(np.max(dimensions_m))
         return max(self.absolute_m, self.relative * extent)
 
+    def area_epsilon(self, maximum_edge_lengths_m: FloatArray) -> FloatArray:
+        """Return per-triangle area thresholds from local edge scales."""
+        return np.maximum(
+            self.absolute_m**2,
+            self.relative * np.square(maximum_edge_lengths_m),
+        )
+
+    def volume_epsilon(self, dimensions_m: FloatArray) -> float:
+        """Return an absolute and scale-relative signed-volume threshold."""
+        extent = float(np.max(dimensions_m))
+        return max(self.absolute_m**3, self.relative * extent**3)
+
     def to_dict(self) -> dict[str, float]:
         """Return a JSON-serializable representation."""
         return {"absolute_m": self.absolute_m, "relative": self.relative}
+
+
+class VolumeReliabilityIssue(StrEnum):
+    """Explain why a diagnostic signed volume is not a physical volume."""
+
+    OPEN_SHELL = "open_shell"
+    NON_MANIFOLD_EDGES = "non_manifold_edges"
+    NON_MANIFOLD_VERTICES = "non_manifold_vertices"
+    INCONSISTENT_WINDING = "inconsistent_winding"
+    DEGENERATE_FACES = "degenerate_faces"
+    DUPLICATE_FACES = "duplicate_faces"
+    MULTIPLE_COMPONENTS = "multiple_components"
+    NEGLIGIBLE_VOLUME = "negligible_volume"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +94,12 @@ class ConnectedComponentReport:
     winding_consistent: bool
     signed_volume_m3: float
     volume_m3: float | None
+    volume_epsilon_m3: float = 0.0
+    volume_reliable: bool = False
+    volume_reliability_issues: tuple[VolumeReliabilityIssue, ...] = ()
+    degenerate_face_count: int = 0
+    duplicate_face_count: int = 0
+    non_manifold_vertex_count: int = 0
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-serializable representation."""
@@ -81,6 +113,12 @@ class ConnectedComponentReport:
             "winding_consistent": self.winding_consistent,
             "signed_volume_m3": self.signed_volume_m3,
             "volume_m3": self.volume_m3,
+            "volume_epsilon_m3": self.volume_epsilon_m3,
+            "volume_reliable": self.volume_reliable,
+            "volume_reliability_issues": [issue.value for issue in self.volume_reliability_issues],
+            "degenerate_face_count": self.degenerate_face_count,
+            "duplicate_face_count": self.duplicate_face_count,
+            "non_manifold_vertex_count": self.non_manifold_vertex_count,
         }
 
 
@@ -110,6 +148,7 @@ class MeshQualityMetrics:
     component_volume_sum_m3: float | None
     volume_m3: float | None
     volume_reliable: bool
+    volume_reliability_issues: tuple[VolumeReliabilityIssue, ...] = ()
 
     @property
     def connected_component_count(self) -> int:
@@ -149,6 +188,7 @@ class MeshQualityMetrics:
             "component_volume_sum_m3": self.component_volume_sum_m3,
             "volume_m3": self.volume_m3,
             "volume_reliable": self.volume_reliable,
+            "volume_reliability_issues": [issue.value for issue in self.volume_reliability_issues],
         }
 
 

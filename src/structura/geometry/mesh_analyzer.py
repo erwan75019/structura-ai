@@ -1,6 +1,7 @@
 """Vectorized numerical and topological analysis for triangular meshes."""
 
 from dataclasses import dataclass
+from math import fsum
 
 import numpy as np
 
@@ -10,6 +11,7 @@ from structura.geometry.mesh_models import (
     ConnectedComponentReport,
     MeshQualityMetrics,
     MeshTolerance,
+    VolumeReliabilityIssue,
 )
 from structura.geometry.models import FloatArray, IntegerArray
 
@@ -27,6 +29,7 @@ class _Topology:
     inconsistent_winding_edges: IntegerArray
     non_manifold_vertices: tuple[int, ...]
     face_components: tuple[tuple[int, ...], ...]
+    component_edge_indices: tuple[tuple[int, ...], ...]
 
 
 class _DisjointSet:
@@ -74,17 +77,22 @@ class MeshAnalyzer:
         maximum = mesh_vertices.max(axis=0)
         dimensions = maximum - minimum
         vertex_centroid = mesh_vertices.mean(axis=0)
-        length_epsilon = self.tolerance.length_epsilon(dimensions)
-        area_epsilon = length_epsilon * length_epsilon
-
         triangles = mesh_vertices[mesh_faces]
-        cross_products = np.cross(
-            triangles[:, 1] - triangles[:, 0],
-            triangles[:, 2] - triangles[:, 0],
-        )
+        first_edges = triangles[:, 1] - triangles[:, 0]
+        second_edges = triangles[:, 2] - triangles[:, 0]
+        third_edges = triangles[:, 2] - triangles[:, 1]
+        cross_products = np.cross(first_edges, second_edges)
         double_areas = np.linalg.norm(cross_products, axis=1)
         triangle_areas = double_areas * 0.5
-        degenerate_mask = triangle_areas <= area_epsilon
+        maximum_edge_lengths = np.maximum.reduce(
+            (
+                np.linalg.norm(first_edges, axis=1),
+                np.linalg.norm(second_edges, axis=1),
+                np.linalg.norm(third_edges, axis=1),
+            )
+        )
+        area_epsilons = self.tolerance.area_epsilon(maximum_edge_lengths)
+        degenerate_mask = triangle_areas <= area_epsilons
         degenerate_indices = tuple(int(index) for index in np.flatnonzero(degenerate_mask).tolist())
         normals = np.zeros_like(cross_products)
         np.divide(
@@ -101,6 +109,7 @@ class MeshAnalyzer:
             mesh_faces,
             topology,
             duplicate_groups,
+            degenerate_indices,
         )
         watertight = bool(
             topology.active_face_indices.size
@@ -112,23 +121,36 @@ class MeshAnalyzer:
             and topology.inconsistent_winding_edges.size == 0
             and topology.non_manifold_edges.size == 0
         )
-        signed_volume = float(sum(component.signed_volume_m3 for component in components))
+        signed_volume = float(fsum(component.signed_volume_m3 for component in components))
         component_volumes = [
             component.volume_m3 for component in components if component.volume_m3 is not None
         ]
         component_volume_sum = (
             float(sum(component_volumes))
-            if components and len(component_volumes) == len(components)
+            if (components and len(component_volumes) == len(components) and not degenerate_indices)
             else None
         )
-        volume_reliable = bool(
-            watertight
-            and winding_consistent
-            and len(components) == 1
-            and not degenerate_indices
-            and not duplicate_groups
-            and not topology.non_manifold_vertices
+        volume_issue_set = {
+            issue for component in components for issue in component.volume_reliability_issues
+        }
+        if degenerate_indices:
+            volume_issue_set.add(VolumeReliabilityIssue.DEGENERATE_FACES)
+        if duplicate_groups:
+            volume_issue_set.add(VolumeReliabilityIssue.DUPLICATE_FACES)
+        if topology.boundary_edges.size:
+            volume_issue_set.add(VolumeReliabilityIssue.OPEN_SHELL)
+        if topology.non_manifold_edges.size:
+            volume_issue_set.add(VolumeReliabilityIssue.NON_MANIFOLD_EDGES)
+        if topology.non_manifold_vertices:
+            volume_issue_set.add(VolumeReliabilityIssue.NON_MANIFOLD_VERTICES)
+        if topology.inconsistent_winding_edges.size:
+            volume_issue_set.add(VolumeReliabilityIssue.INCONSISTENT_WINDING)
+        if len(components) > 1:
+            volume_issue_set.add(VolumeReliabilityIssue.MULTIPLE_COMPONENTS)
+        volume_issues = tuple(
+            issue for issue in VolumeReliabilityIssue if issue in volume_issue_set
         )
+        volume_reliable = len(components) == 1 and not volume_issues
 
         for array in (
             minimum,
@@ -170,6 +192,7 @@ class MeshAnalyzer:
             component_volume_sum_m3=component_volume_sum,
             volume_m3=abs(signed_volume) if volume_reliable else None,
             volume_reliable=volume_reliable,
+            volume_reliability_issues=volume_issues,
         )
 
     @staticmethod
@@ -225,6 +248,7 @@ class MeshAnalyzer:
                 inconsistent_winding_edges=empty_edges.copy(),
                 non_manifold_vertices=(),
                 face_components=(),
+                component_edge_indices=(),
             )
 
         active_faces = faces[active_face_indices]
@@ -257,6 +281,7 @@ class MeshAnalyzer:
         non_manifold_edges = unique_edges[counts > 2].copy()
         inconsistent_edges = unique_edges[inconsistent_mask].copy()
         face_components = self._face_components(active_face_indices, edge_faces)
+        component_edge_indices = self._component_edge_indices(face_components, edge_faces)
         non_manifold_vertices = self._non_manifold_vertices(
             active_faces,
             active_face_indices,
@@ -274,6 +299,7 @@ class MeshAnalyzer:
             inconsistent_winding_edges=inconsistent_edges,
             non_manifold_vertices=non_manifold_vertices,
             face_components=face_components,
+            component_edge_indices=component_edge_indices,
         )
 
     @staticmethod
@@ -344,26 +370,43 @@ class MeshAnalyzer:
         return tuple(non_manifold)
 
     @staticmethod
+    def _component_edge_indices(
+        face_components: tuple[tuple[int, ...], ...],
+        edge_faces: tuple[tuple[int, ...], ...],
+    ) -> tuple[tuple[int, ...], ...]:
+        """Associate every edge once with its edge-connected face component."""
+        face_component = {
+            face_index: component_index
+            for component_index, face_indices in enumerate(face_components)
+            for face_index in face_indices
+        }
+        component_edges: list[list[int]] = [[] for _ in face_components]
+        for edge_index, incident_faces in enumerate(edge_faces):
+            component_index = face_component[incident_faces[0]]
+            component_edges[component_index].append(edge_index)
+        return tuple(tuple(edge_indices) for edge_indices in component_edges)
+
     def _component_reports(
+        self,
         vertices: FloatArray,
         faces: IntegerArray,
         topology: _Topology,
         duplicate_groups: tuple[tuple[int, ...], ...],
+        degenerate_face_indices: tuple[int, ...],
     ) -> tuple[ConnectedComponentReport, ...]:
         """Calculate topology and stable signed volume per connected component."""
         reports: list[ConnectedComponentReport] = []
         inconsistent_edges = {tuple(edge) for edge in topology.inconsistent_winding_edges.tolist()}
         duplicate_faces = {face for group in duplicate_groups for face in group}
-        for component_index, face_indices in enumerate(topology.face_components):
+        non_manifold_vertices = set(topology.non_manifold_vertices)
+        for component_index, (face_indices, component_edge_indices) in enumerate(
+            zip(topology.face_components, topology.component_edge_indices, strict=True)
+        ):
             face_set = set(face_indices)
             vertex_indices = tuple(
                 int(index) for index in np.unique(faces[list(face_indices)]).tolist()
             )
-            component_edge_indices = [
-                edge_index
-                for edge_index, incident_faces in enumerate(topology.edge_faces)
-                if any(face_index in face_set for face_index in incident_faces)
-            ]
+            vertex_set = set(vertex_indices)
             boundary_count = sum(
                 topology.edge_counts[edge_index] == 1 for edge_index in component_edge_indices
             )
@@ -377,17 +420,41 @@ class MeshAnalyzer:
             watertight = bool(boundary_count == 0 and non_manifold_count == 0)
             winding_consistent = bool(not component_inconsistent and non_manifold_count == 0)
 
-            reference = vertices[list(vertex_indices)].mean(axis=0)
-            triangles = vertices[faces[list(face_indices)]] - reference
+            component_vertices = vertices[list(vertex_indices)]
+            anchor = component_vertices[0]
+            reference_offset = (component_vertices - anchor).mean(axis=0)
+            triangles = vertices[faces[list(face_indices)]] - anchor - reference_offset
             signed_terms = np.einsum(
                 "ij,ij->i",
                 triangles[:, 0],
                 np.cross(triangles[:, 1], triangles[:, 2]),
             )
-            signed_volume = float(np.sum(signed_terms, dtype=np.float64) / 6.0)
-            component_reliable = bool(
-                watertight and winding_consistent and duplicate_faces.isdisjoint(face_set)
+            signed_volume = float(fsum(float(term) for term in signed_terms) / 6.0)
+            duplicate_count = len(duplicate_faces & face_set)
+            degenerate_count = sum(
+                bool(set(faces[face_index].tolist()) & vertex_set)
+                for face_index in degenerate_face_indices
             )
+            non_manifold_vertex_count = len(non_manifold_vertices & vertex_set)
+            component_dimensions = np.ptp(vertices[list(vertex_indices)], axis=0)
+            volume_epsilon = self.tolerance.volume_epsilon(component_dimensions)
+            reliability_issues: list[VolumeReliabilityIssue] = []
+            if boundary_count:
+                reliability_issues.append(VolumeReliabilityIssue.OPEN_SHELL)
+            if non_manifold_count:
+                reliability_issues.append(VolumeReliabilityIssue.NON_MANIFOLD_EDGES)
+            if non_manifold_vertex_count:
+                reliability_issues.append(VolumeReliabilityIssue.NON_MANIFOLD_VERTICES)
+            if component_inconsistent:
+                reliability_issues.append(VolumeReliabilityIssue.INCONSISTENT_WINDING)
+            if degenerate_count:
+                reliability_issues.append(VolumeReliabilityIssue.DEGENERATE_FACES)
+            if duplicate_count:
+                reliability_issues.append(VolumeReliabilityIssue.DUPLICATE_FACES)
+            if abs(signed_volume) <= volume_epsilon:
+                reliability_issues.append(VolumeReliabilityIssue.NEGLIGIBLE_VOLUME)
+            volume_reliability_issues = tuple(reliability_issues)
+            component_reliable = not volume_reliability_issues
             reports.append(
                 ConnectedComponentReport(
                     index=component_index,
@@ -399,6 +466,12 @@ class MeshAnalyzer:
                     winding_consistent=winding_consistent,
                     signed_volume_m3=signed_volume,
                     volume_m3=abs(signed_volume) if component_reliable else None,
+                    volume_epsilon_m3=volume_epsilon,
+                    volume_reliable=component_reliable,
+                    volume_reliability_issues=volume_reliability_issues,
+                    degenerate_face_count=degenerate_count,
+                    duplicate_face_count=duplicate_count,
+                    non_manifold_vertex_count=non_manifold_vertex_count,
                 )
             )
         return tuple(reports)
