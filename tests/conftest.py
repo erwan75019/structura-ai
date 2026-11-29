@@ -4,6 +4,7 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.api
+import numpy as np
 import pytest
 
 
@@ -79,4 +80,133 @@ def sample_ifc_path(tmp_path: Path) -> Path:
 
     path = tmp_path / "sample.ifc"
     model.write(path)
+    return path
+
+
+def _create_geometry_model(path: Path, *, length_prefix: str | None) -> Path:
+    """Create a valid IFC4 model with placed geometry for all supported classes."""
+    model = ifcopenshell.api.run("project.create_file", version="IFC4")
+    project = ifcopenshell.api.run(
+        "root.create_entity", model, ifc_class="IfcProject", name="Geometry Project"
+    )
+    site = ifcopenshell.api.run(
+        "root.create_entity", model, ifc_class="IfcSite", name="Geometry Site"
+    )
+    building = ifcopenshell.api.run(
+        "root.create_entity", model, ifc_class="IfcBuilding", name="Geometry Building"
+    )
+    storey = ifcopenshell.api.run(
+        "root.create_entity", model, ifc_class="IfcBuildingStorey", name="Geometry Storey"
+    )
+    ifcopenshell.api.run("aggregate.assign_object", model, products=[site], relating_object=project)
+    ifcopenshell.api.run(
+        "aggregate.assign_object", model, products=[building], relating_object=site
+    )
+    ifcopenshell.api.run(
+        "aggregate.assign_object", model, products=[storey], relating_object=building
+    )
+
+    length_options = {"prefix": length_prefix} if length_prefix is not None else {}
+    units = [
+        ifcopenshell.api.run(
+            "unit.add_si_unit",
+            model,
+            unit_type="LENGTHUNIT",
+            **length_options,
+        ),
+        ifcopenshell.api.run("unit.add_si_unit", model, unit_type="AREAUNIT"),
+        ifcopenshell.api.run("unit.add_si_unit", model, unit_type="VOLUMEUNIT"),
+    ]
+    ifcopenshell.api.run("unit.assign_unit", model, units=units)
+    model_context = ifcopenshell.api.run("context.add_context", model, context_type="Model")
+    body_context = ifcopenshell.api.run(
+        "context.add_context",
+        model,
+        context_type="Model",
+        context_identifier="Body",
+        target_view="MODEL_VIEW",
+        parent=model_context,
+    )
+
+    element_specs = (
+        ("IfcWall", "Geometry Wall", "SOLIDWALL"),
+        ("IfcDoor", "Geometry Door", "DOOR"),
+        ("IfcWindow", "Geometry Window", "WINDOW"),
+        ("IfcBeam", "Geometry Beam", "BEAM"),
+        ("IfcColumn", "Geometry Column", "COLUMN"),
+        ("IfcSlab", "Geometry Slab", "FLOOR"),
+    )
+    products: list[ifcopenshell.entity_instance] = []
+    for index, (ifc_class, name, predefined_type) in enumerate(element_specs):
+        product = ifcopenshell.api.run(
+            "root.create_entity",
+            model,
+            ifc_class=ifc_class,
+            predefined_type=predefined_type,
+            name=name,
+        )
+        representation = ifcopenshell.api.run(
+            "geometry.add_wall_representation",
+            model,
+            context=body_context,
+            length=2.0,
+            height=3.0,
+            thickness=0.2,
+        )
+        ifcopenshell.api.run(
+            "geometry.assign_representation",
+            model,
+            product=product,
+            representation=representation,
+        )
+        placement = np.eye(4, dtype=np.float64)
+        placement[:3, 3] = (10.0 + index * 3.0, 20.0, 30.0)
+        if ifc_class == "IfcWall":
+            placement[:2, :2] = ((0.0, -1.0), (1.0, 0.0))
+        ifcopenshell.api.run(
+            "geometry.edit_object_placement",
+            model,
+            product=product,
+            matrix=placement,
+            is_si=True,
+        )
+        products.append(product)
+
+    products.append(
+        ifcopenshell.api.run(
+            "root.create_entity",
+            model,
+            ifc_class="IfcWall",
+            predefined_type="SOLIDWALL",
+            name="Wall Without Geometry",
+        )
+    )
+    ifcopenshell.api.run(
+        "spatial.assign_container",
+        model,
+        products=products,
+        relating_structure=storey,
+    )
+    model.write(path)
+    return path
+
+
+@pytest.fixture
+def geometry_ifc_path(tmp_path: Path) -> Path:
+    """Create a metre-based IFC geometry fixture."""
+    return _create_geometry_model(tmp_path / "geometry-metres.ifc", length_prefix=None)
+
+
+@pytest.fixture
+def millimetre_geometry_ifc_path(tmp_path: Path) -> Path:
+    """Create an equivalent millimetre-based IFC geometry fixture."""
+    return _create_geometry_model(tmp_path / "geometry-millimetres.ifc", length_prefix="MILLI")
+
+
+@pytest.fixture(scope="session")
+def external_ifc_path() -> Path:
+    """Return the vendored buildingSMART reference model."""
+    path = Path(__file__).parent / "fixtures" / "external" / "Building-Architecture.ifc"
+    if not path.is_file():
+        raise FileNotFoundError(f"External IFC fixture is missing: {path}")
     return path
