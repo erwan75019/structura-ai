@@ -3,11 +3,33 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from math import isfinite
 from pathlib import Path
 
 from structura.bim import BIMEngine
 from structura.bim.exceptions import BIMError
-from structura.geometry import CoordinateSpace, GeometryEngine
+from structura.geometry import (
+    CoordinateSpace,
+    GeometryEngine,
+    MeshAnalysisEngine,
+    MeshTolerance,
+)
+
+
+def _positive_float(value: str) -> float:
+    """Parse a finite strictly positive CLI float."""
+    parsed = float(value)
+    if not isfinite(parsed) or parsed <= 0.0:
+        raise argparse.ArgumentTypeError("value must be greater than zero")
+    return parsed
+
+
+def _non_negative_float(value: str) -> float:
+    """Parse a finite non-negative CLI float."""
+    parsed = float(value)
+    if not isfinite(parsed) or parsed < 0.0:
+        raise argparse.ArgumentTypeError("value must be greater than or equal to zero")
+    return parsed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,6 +81,41 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="JSON indentation level from 0 to 8 (default: 2)",
     )
+    mesh_parser = subparsers.add_parser(
+        "mesh",
+        help="inspect triangular mesh metrics and topology",
+    )
+    mesh_subparsers = mesh_parser.add_subparsers(dest="mesh_command", required=True)
+    mesh_analyze_parser = mesh_subparsers.add_parser(
+        "analyze",
+        help="generate per-element and global mesh quality reports",
+    )
+    mesh_analyze_parser.add_argument("input", type=Path, help="path to an IFC-SPF file")
+    mesh_analyze_parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="optional JSON mesh report destination; prints to stdout when omitted",
+    )
+    mesh_analyze_parser.add_argument(
+        "--absolute-tolerance",
+        type=_positive_float,
+        default=1.0e-9,
+        help="absolute length tolerance in metres (default: 1e-9)",
+    )
+    mesh_analyze_parser.add_argument(
+        "--relative-tolerance",
+        type=_non_negative_float,
+        default=1.0e-9,
+        help="extent-relative tolerance (default: 1e-9)",
+    )
+    mesh_analyze_parser.add_argument(
+        "--indent",
+        type=int,
+        choices=range(0, 9),
+        default=2,
+        help="JSON indentation level from 0 to 8 (default: 2)",
+    )
     return parser
 
 
@@ -67,7 +124,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
-        if args.command == "geometry":
+        if args.command == "mesh":
+            mesh_engine = MeshAnalysisEngine(
+                tolerance=MeshTolerance(
+                    absolute_m=args.absolute_tolerance,
+                    relative=args.relative_tolerance,
+                )
+            )
+            mesh_report = mesh_engine.analyze(args.input)
+            if args.output is not None:
+                output_path = mesh_engine.export_json(
+                    mesh_report,
+                    args.output,
+                    indent=args.indent,
+                )
+                print(f"Mesh analysis written to {output_path}", file=sys.stderr)
+            else:
+                print(mesh_engine.to_json(mesh_report, indent=args.indent))
+        elif args.command == "geometry":
             geometry_engine = GeometryEngine()
             geometry = geometry_engine.extract(
                 args.input,
