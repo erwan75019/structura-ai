@@ -11,6 +11,7 @@ from structura.bim.exceptions import BIMError
 from structura.geometry import (
     CoordinateSpace,
     GeometryEngine,
+    GLBExportEngine,
     MeshAnalysisEngine,
     MeshTolerance,
 )
@@ -81,6 +82,23 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="JSON indentation level from 0 to 8 (default: 2)",
     )
+    glb_parser = subparsers.add_parser(
+        "glb",
+        help="export IFC geometry as binary glTF",
+    )
+    glb_subparsers = glb_parser.add_subparsers(dest="glb_command", required=True)
+    glb_export_parser = glb_subparsers.add_parser(
+        "export",
+        help="write a deterministic, metadata-rich GLB artifact",
+    )
+    glb_export_parser.add_argument("input", type=Path, help="path to an IFC-SPF file")
+    glb_export_parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        required=True,
+        help="destination .glb file",
+    )
     mesh_parser = subparsers.add_parser(
         "mesh",
         help="inspect triangular mesh metrics and topology",
@@ -141,6 +159,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Mesh analysis written to {output_path}", file=sys.stderr)
             else:
                 print(mesh_engine.to_json(mesh_report, indent=args.indent))
+        elif args.command == "glb":
+            report = GLBExportEngine().export(args.input, args.output)
+            print(f"GLB written to {report.output_path}", file=sys.stderr)
         elif args.command == "geometry":
             geometry_engine = GeometryEngine()
             geometry = geometry_engine.extract(

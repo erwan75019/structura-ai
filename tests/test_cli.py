@@ -134,3 +134,20 @@ def test_mesh_analyze_cli_exports_with_tolerance(
     assert captured.out == ""
     assert "Mesh analysis written" in captured.err
     assert payload["tolerance"] == {"absolute_m": 1e-8, "relative": 1e-7}
+
+
+def test_glb_export_cli_writes_binary_artifact(
+    geometry_ifc_path: Path,
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """The GLB command writes an artifact without polluting standard output."""
+    output_path = tmp_path / "model.glb"
+
+    exit_code = main(["glb", "export", str(geometry_ifc_path), "--output", str(output_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == ""
+    assert "GLB written" in captured.err
+    assert output_path.read_bytes()[:4] == b"glTF"

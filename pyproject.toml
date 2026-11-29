@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "ifcopenshell==0.9.0.post1",
     "numpy>=1.26,<3",
+    "pygltflib==1.16.5",
 ]
 
 [project.optional-dependencies]

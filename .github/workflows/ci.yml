@@ -46,3 +46,35 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run test suite
         run: pytest
+
+  glb-validation:
+    name: Khronos GLB validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Install STRUCTURA AI
+        run: python -m pip install -e .
+      - name: Install Khronos glTF Validator
+        run: >-
+          npm install --no-save --prefix "$RUNNER_TEMP/gltf-validator"
+          gltf-validator@2.0.0-dev.3.10
+      - name: Export buildingSMART reference GLB
+        run: >-
+          structura glb export tests/fixtures/external/Building-Architecture.ifc
+          --output "$RUNNER_TEMP/Building-Architecture.glb"
+      - name: Validate GLB conformance
+        run: >-
+          node scripts/validate_glb.cjs "$RUNNER_TEMP/Building-Architecture.glb"
+          "$RUNNER_TEMP/gltf-validator/node_modules/gltf-validator"

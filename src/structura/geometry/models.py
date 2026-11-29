@@ -50,6 +50,23 @@ class GeometryIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class GeometryMaterial:
+    """IfcOpenShell surface style normalized for downstream renderers."""
+
+    name: str | None
+    base_color_rgba: tuple[float, float, float, float]
+    source_style_id: int | None
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a JSON-serializable representation."""
+        return {
+            "name": self.name,
+            "base_color_rgba": list(self.base_color_rgba),
+            "source_style_id": self.source_style_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class GeometryMesh:
     """Triangulated geometry tied to its IFC metadata."""
 
@@ -63,6 +80,9 @@ class GeometryMesh:
     vertices: FloatArray
     faces: IntegerArray
     local_to_world: FloatArray
+    materials: tuple[GeometryMaterial, ...] = ()
+    face_material_indices: tuple[int, ...] = ()
+    material_issue: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-serializable representation."""
@@ -77,6 +97,9 @@ class GeometryMesh:
             "vertices": self.vertices.tolist(),
             "faces": self.faces.tolist(),
             "local_to_world": self.local_to_world.tolist(),
+            "materials": [material.to_dict() for material in self.materials],
+            "face_material_indices": list(self.face_material_indices),
+            "material_issue": self.material_issue,
         }
 
 
