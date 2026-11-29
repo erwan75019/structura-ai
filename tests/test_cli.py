@@ -89,3 +89,48 @@ def test_geometry_cli_exports_local_geometry(
     assert captured.out == ""
     assert "Geometry written" in captured.err
     assert payload["coordinate_space"] == "local"
+
+
+def test_mesh_analyze_cli_prints_quality_report(
+    geometry_ifc_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """The nested mesh command emits an SI quality report by default."""
+    exit_code = main(["mesh", "analyze", str(geometry_ifc_path)])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 0
+    assert captured.err == ""
+    assert payload["statistics"]["analyzed_elements"] == 6
+    assert payload["units"]["volume"] == "cubic_metre"
+
+
+def test_mesh_analyze_cli_exports_with_tolerance(
+    geometry_ifc_path: Path,
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """CLI tolerance options are recorded in the exported report."""
+    output_path = tmp_path / "mesh-quality.json"
+
+    exit_code = main(
+        [
+            "mesh",
+            "analyze",
+            str(geometry_ifc_path),
+            "--absolute-tolerance",
+            "1e-8",
+            "--relative-tolerance",
+            "1e-7",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    assert exit_code == 0
+    assert captured.out == ""
+    assert "Mesh analysis written" in captured.err
+    assert payload["tolerance"] == {"absolute_m": 1e-8, "relative": 1e-7}

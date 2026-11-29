@@ -2,7 +2,8 @@
 
 STRUCTURA AI is an open-source foundation for intelligent building digital twins. Its Python
 engines validate IFC-SPF files, extract BIM metadata and spatial relationships, tessellate building
-geometry, calculate model statistics, and export deterministic JSON reports.
+geometry, analyze triangular-mesh quality, calculate model statistics, and export deterministic
+JSON reports.
 
 The current scope is intentionally limited to BIM ingestion and analysis. It contains no frontend,
 computer-vision pipeline, or deep-learning model.
@@ -21,6 +22,13 @@ computer-vision pipeline, or deep-learning model.
 - Automatic normalization of project length units to metres
 - Per-element handling of missing geometry and tessellation failures
 - Geometry statistics by IFC class, plus total vertex and triangle counts
+- Axis-aligned bounds, dimensions, vertex centroids, triangle areas, surface areas, and face normals
+- Degenerate and duplicate face, boundary edge, non-manifold edge/vertex, and winding diagnostics
+- Edge-connected components, watertightness, and translation-stable signed-volume calculations
+- Conservative physical-volume reporting: invalid, open, or disconnected element meshes are marked
+  unreliable instead of being silently repaired
+- Configurable absolute and scale-relative numerical tolerances
+- Per-element mesh quality linked to IFC metadata, plus model-wide quality statistics
 - UTF-8 JSON output through both a Python API and a command-line interface
 - Explicit domain errors for loading, validation, extraction, and export failures
 
@@ -86,6 +94,21 @@ structura geometry path/to/model.ifc \
   --output build/geometry-local.json
 ```
 
+Analyze world-coordinate IFC meshes and print a quality report:
+
+```bash
+structura mesh analyze path/to/model.ifc
+```
+
+Export the report and configure its metre-based numerical tolerances:
+
+```bash
+structura mesh analyze path/to/model.ifc \
+  --absolute-tolerance 1e-9 \
+  --relative-tolerance 1e-9 \
+  --output build/mesh-quality.json
+```
+
 Expected BIM failures are written to standard error and return exit status `1`. Invalid CLI
 arguments return the standard `argparse` exit status `2`.
 
@@ -113,6 +136,19 @@ Each `GeometryMesh` keeps its STEP ID, IFC `GlobalId`, name, concrete IFC class,
 containing storey, vertices, triangular faces, and local-to-world matrix. All exported coordinates
 are in metres; the source unit name and conversion factor are recorded at analysis level.
 
+Mesh quality API:
+
+```python
+from structura.geometry import MeshAnalysisEngine, MeshTolerance
+
+engine = MeshAnalysisEngine(tolerance=MeshTolerance(absolute_m=1e-9, relative=1e-9))
+report = engine.analyze("path/to/model.ifc")
+engine.export_json(report, "build/mesh-quality.json")
+```
+
+For direct NumPy array analysis, use `MeshAnalyzer().analyze(vertices, faces)`. This API expects
+metre coordinates and integer triangle indices and never mutates or repairs the supplied mesh.
+
 `BIMAnalysis` is immutable and contains:
 
 - the source filename and detected IFC schema;
@@ -134,17 +170,23 @@ src/structura/
     ├── loader.py       # file loading and validation
     └── models.py       # immutable result models
 └── geometry/
-    ├── engine.py       # extraction orchestration, units, and statistics
-    ├── exceptions.py   # geometry-specific domain errors
-    ├── exporter.py     # NumPy-aware JSON serialization
-    ├── extractor.py    # IfcOpenShell tessellation and transformations
-    └── models.py       # meshes, issues, and statistics
+    ├── engine.py          # extraction orchestration, units, and statistics
+    ├── exceptions.py      # geometry and mesh domain errors
+    ├── exporter.py        # extracted-geometry JSON serialization
+    ├── extractor.py       # IfcOpenShell tessellation and transformations
+    ├── mesh_analyzer.py   # vectorized metrics and topology algorithms
+    ├── mesh_engine.py     # IFC mesh-report orchestration and aggregation
+    ├── mesh_exporter.py   # mesh quality JSON serialization
+    ├── mesh_models.py     # immutable quality reports and tolerance policy
+    └── models.py          # extracted meshes, issues, and statistics
 tests/
 ├── conftest.py         # schema-valid IFC generation with IfcOpenShell
 ├── fixtures/external/  # attributed buildingSMART reference model
 ├── test_cli.py
 ├── test_engine.py
-└── test_geometry_engine.py
+├── test_geometry_engine.py
+├── test_mesh_analyzer.py
+└── test_mesh_engine.py
 ```
 
 ## Development
@@ -157,7 +199,7 @@ ruff format --check .
 pytest
 ```
 
-Pytest enforces a minimum project coverage of 85%. GitHub Actions runs the same Ruff and Pytest
+Pytest enforces a minimum project coverage of 95%. GitHub Actions runs the same Ruff and Pytest
 checks on pushes and pull requests.
 
 The geometry tests include generated metre and millimetre models with translated and rotated
@@ -178,12 +220,60 @@ The benchmark reports cold latency, warm minimum/median/p95/maximum latency, ext
 throughput, and mesh sizes. It includes IFC loading, schema validation, tessellation, coordinate
 transformation, metadata association, and statistics generation; JSON serialization is excluded.
 
+Run the end-to-end mesh benchmark against the same pinned input:
+
+```bash
+python scripts/benchmark_mesh.py \
+  tests/fixtures/external/Building-Architecture.ifc \
+  --warmup 2 \
+  --iterations 10
+```
+
+It includes IFC loading, validation, tessellation, SI normalization, all per-element mesh metrics,
+topology analysis, and global aggregation. It reports cold latency, warm minimum/median/p95/maximum
+latency, and triangle throughput. The input, warm-up count, and measured iteration count make runs
+reproducible; operating-system load and CPU power management can still affect timings.
+The same command also analyzes 1,000 disconnected synthetic triangles by default to track topology
+scaling; use `--fragment-count` to select another deterministic component count.
+
+## Mesh mathematics and reliability policy
+
+For a triangle with vertices `a`, `b`, and `c`, area is
+`0.5 * ||(b - a) × (c - a)||`; its unit normal is the normalized cross product. For maximum edge
+length `L`, the local degeneracy threshold is
+`max(absolute_m², relative × L²)`. Using a per-triangle scale prevents distant disconnected
+fragments from changing each other's classification.
+
+Signed volume is evaluated with oriented tetrahedra:
+`Σ dot(a - r, (b - r) × (c - r)) / 6`. The reference `r` is each connected component's vertex
+centroid, which makes the calculation stable for meshes translated far from the world origin.
+`vertex_centroid_m` is only the arithmetic mean of vertices; it is not a surface centroid or a
+volume centroid. Surface and volume centroids are not calculated in this phase.
+
+For component maximum extent `L`, signed volume is physically reportable only when its magnitude
+is greater than `max(absolute_m³, relative × L³)`. Exactly zero and numerically negligible closed
+shells therefore retain a diagnostic signed volume but have `volume_m3 = null`. Component reports
+expose the applied threshold, an explicit reliability flag, and deterministic rejection reasons.
+
+`signed_volume_m3` is always a diagnostic value. `volume_m3` is reported only for a single,
+watertight, consistently wound component without degenerate faces, duplicate faces, or
+non-manifold vertices/edges. Each disconnected component retains its own volume result, and
+`component_volume_sum_m3` is supplied when every component is individually valid, but the aggregate
+element volume remains unreliable because shell nesting is not classified.
+
+Current development state, blockers, verified results, and exact next actions are tracked in
+[`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md).
+
 ## Validation boundaries
 
 Validation checks IFC syntax, schema attributes and inverse relationships through IfcOpenShell,
 then requires exactly one `IfcProject`. Geometry extraction validates finite coordinates and face
-indices, but it does not certify manifoldness, watertightness, normals, building-code compliance,
-quantities, or material assignments. Tessellation is currently single-process and returns complete
-in-memory arrays and JSON, so very large federated models may require a future streaming pipeline.
+indices. Mesh analysis detects index-based topology defects but does not weld coincident vertices,
+repair geometry, or test triangle self-intersections. It also does not classify nested shells,
+prove outward orientation, or calculate Boolean solid volume. Consequently, a topologically valid
+result is not a substitute for a full solid-validity kernel. Building-code compliance, material
+assignments, and semantic quantity validation remain outside the current scope. Tessellation is
+currently single-process and returns complete in-memory arrays and JSON, so very large federated
+models may require a future streaming pipeline.
 Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, GLB export, frontend
 rendering, computer vision, and AI models are outside the current scope.
