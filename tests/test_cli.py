@@ -47,3 +47,45 @@ def test_cli_reports_domain_errors(tmp_path: Path, capsys: CaptureFixture[str]) 
     assert exit_code == 1
     assert captured.out == ""
     assert "Error:" in captured.err
+
+
+def test_geometry_cli_prints_world_geometry(
+    geometry_ifc_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """The geometry command emits world-coordinate JSON by default."""
+    exit_code = main(["geometry", str(geometry_ifc_path)])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 0
+    assert captured.err == ""
+    assert payload["coordinate_space"] == "world"
+    assert payload["statistics"]["extracted_elements"] == 6
+
+
+def test_geometry_cli_exports_local_geometry(
+    geometry_ifc_path: Path,
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """The geometry command supports local coordinates and JSON files."""
+    output_path = tmp_path / "geometry.json"
+
+    exit_code = main(
+        [
+            "geometry",
+            str(geometry_ifc_path),
+            "--coordinate-space",
+            "local",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    assert exit_code == 0
+    assert captured.out == ""
+    assert "Geometry written" in captured.err
+    assert payload["coordinate_space"] == "local"
