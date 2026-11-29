@@ -14,6 +14,7 @@ from structura.geometry.models import (
     CoordinateSpace,
     GeometryIssue,
     GeometryIssueKind,
+    GeometryMaterial,
     GeometryMesh,
 )
 
@@ -120,6 +121,7 @@ class GeometryExtractor:
             raise ValueError("Tessellation returned an invalid triangular face buffer")
         vertices = vertices.reshape((-1, 3)).copy()
         faces = faces.reshape((-1, 3)).copy()
+        materials, face_material_indices, material_issue = self._materials(geometry, len(faces))
         local_to_world = self._transformation_matrix(shape)
         self._validate_arrays(vertices, faces, local_to_world)
         if coordinate_space is CoordinateSpace.WORLD:
@@ -139,6 +141,65 @@ class GeometryExtractor:
             vertices=vertices,
             faces=faces,
             local_to_world=local_to_world,
+            materials=materials,
+            face_material_indices=face_material_indices,
+            material_issue=material_issue,
+        )
+
+    @classmethod
+    def _materials(
+        cls,
+        geometry: _GeometryBuffer,
+        face_count: int,
+    ) -> tuple[tuple[GeometryMaterial, ...], tuple[int, ...], str | None]:
+        """Normalize optional styles without making render metadata block geometry."""
+        try:
+            materials, indices = cls._validated_materials(geometry, face_count)
+        except Exception as error:
+            issue = f"{type(error).__name__}: {error}"
+            return (), (-1,) * face_count, issue
+        return materials, indices, None
+
+    @classmethod
+    def _validated_materials(
+        cls,
+        geometry: _GeometryBuffer,
+        face_count: int,
+    ) -> tuple[tuple[GeometryMaterial, ...], tuple[int, ...]]:
+        """Validate styles and per-triangle assignments exposed by IfcOpenShell."""
+        source_materials = tuple(getattr(geometry, "materials", ()))
+        raw_indices = tuple(int(value) for value in getattr(geometry, "material_ids", ()))
+        if not raw_indices:
+            raw_indices = (-1,) * face_count
+        if len(raw_indices) != face_count:
+            raise ValueError("Tessellation returned an invalid material index buffer")
+        if any(index < -1 or index >= len(source_materials) for index in raw_indices):
+            raise ValueError("Tessellation returned an out-of-range material index")
+        return tuple(cls._material(material) for material in source_materials), raw_indices
+
+    @staticmethod
+    def _material(material: object) -> GeometryMaterial:
+        """Convert one IfcOpenShell surface style into renderer-neutral metadata."""
+        diffuse = getattr(material, "diffuse", None)
+        components = getattr(diffuse, "components", None)
+        if not isinstance(components, tuple) or len(components) != 3:
+            raise ValueError("Tessellation returned an invalid diffuse material colour")
+        rgb = tuple(float(component) for component in components)
+        transparency = float(getattr(material, "transparency", 0.0))
+        if np.isnan(transparency):
+            transparency = 0.0
+        if not all(np.isfinite(component) and 0.0 <= component <= 1.0 for component in rgb):
+            raise ValueError("Tessellation returned an invalid diffuse material colour")
+        if not np.isfinite(transparency) or not 0.0 <= transparency <= 1.0:
+            raise ValueError("Tessellation returned invalid material transparency")
+        name_value = getattr(material, "name", None)
+        style_id_value = getattr(material, "instance_id", None)
+        if callable(style_id_value):
+            style_id_value = style_id_value()
+        return GeometryMaterial(
+            name=str(name_value) if name_value else None,
+            base_color_rgba=(rgb[0], rgb[1], rgb[2], 1.0 - transparency),
+            source_style_id=int(style_id_value) if style_id_value is not None else None,
         )
 
     @staticmethod

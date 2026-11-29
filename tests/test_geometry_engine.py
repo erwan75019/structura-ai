@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -123,6 +124,38 @@ def test_isolates_individual_geometry_failures(geometry_ifc_path: Path) -> None:
     failure = next(issue for issue in analysis.issues if issue.kind.value == "extraction_failed")
     assert failure.ifc_class == "IfcDoor"
     assert "simulated tessellation failure" in failure.message
+
+
+def test_incomplete_surface_styles_fall_back_without_losing_geometry(
+    geometry_ifc_path: Path,
+) -> None:
+    """Optional render styles cannot turn valid tessellation into a geometry failure."""
+
+    def shape_factory(
+        settings: ifcopenshell.geom.settings,
+        entity: ifcopenshell.entity_instance,
+    ) -> ShapeData:
+        shape = ifcopenshell.geom.create_shape(settings, entity)
+        broken_geometry = SimpleNamespace(
+            verts=shape.geometry.verts,
+            faces=shape.geometry.faces,
+            materials=(object(),),
+            material_ids=(0,) * (len(shape.geometry.faces) // 3),
+        )
+        return SimpleNamespace(
+            geometry=broken_geometry,
+            transformation=shape.transformation,
+        )
+
+    analysis = GeometryEngine(extractor=GeometryExtractor(shape_factory=shape_factory)).extract(
+        geometry_ifc_path
+    )
+
+    assert analysis.statistics.extracted_elements == 6
+    assert analysis.statistics.failed_elements == 0
+    assert all(mesh.materials == () for mesh in analysis.meshes)
+    assert all(set(mesh.face_material_indices) == {-1} for mesh in analysis.meshes)
+    assert all("diffuse material colour" in (mesh.material_issue or "") for mesh in analysis.meshes)
 
 
 def test_exports_geometry_as_json(geometry_ifc_path: Path, tmp_path: Path) -> None:

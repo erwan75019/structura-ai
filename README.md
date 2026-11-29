@@ -3,7 +3,7 @@
 STRUCTURA AI is an open-source foundation for intelligent building digital twins. Its Python
 engines validate IFC-SPF files, extract BIM metadata and spatial relationships, tessellate building
 geometry, analyze triangular-mesh quality, calculate model statistics, and export deterministic
-JSON reports.
+JSON reports and binary glTF artifacts.
 
 The current scope is intentionally limited to BIM ingestion and analysis. It contains no frontend,
 computer-vision pipeline, or deep-learning model.
@@ -29,6 +29,9 @@ computer-vision pipeline, or deep-learning model.
   unreliable instead of being silently repaired
 - Configurable absolute and scale-relative numerical tolerances
 - Per-element mesh quality linked to IFC metadata, plus model-wide quality statistics
+- Deterministic GLB export with flat normals, PBR surface colors, storey hierarchy, and a stable
+  IFC `GlobalId`-to-node mapping
+- Precision-conscious IFC Z-up to glTF Y-up conversion with recorded world-origin metadata
 - UTF-8 JSON output through both a Python API and a command-line interface
 - Explicit domain errors for loading, validation, extraction, and export failures
 
@@ -109,6 +112,16 @@ structura mesh analyze path/to/model.ifc \
   --output build/mesh-quality.json
 ```
 
+Export renderable IFC geometry to binary glTF:
+
+```bash
+structura glb export path/to/model.ifc --output build/model.glb
+```
+
+The GLB contains one node per exported IFC element, building-storey grouping nodes, flat face
+normals, IfcOpenShell surface colors, and namespaced `extras.structura` metadata. The command
+requires a `.glb` destination and writes progress only to standard error.
+
 Expected BIM failures are written to standard error and return exit status `1`. Invalid CLI
 arguments return the standard `argparse` exit status `2`.
 
@@ -149,6 +162,19 @@ engine.export_json(report, "build/mesh-quality.json")
 For direct NumPy array analysis, use `MeshAnalyzer().analyze(vertices, faces)`. This API expects
 metre coordinates and integer triangle indices and never mutates or repairs the supplied mesh.
 
+GLB API:
+
+```python
+from structura.geometry import GLBExportEngine
+
+report = GLBExportEngine().export("path/to/model.ifc", "build/model.glb")
+node_index = report.node_by_global_id["2O2Fr$t4X7Zf8NOew3FLOH"]
+```
+
+The report records artifact size, export counts, the IFC world origin, and the deterministic node
+mapping. The GLB repeats that mapping under top-level `extras.structura.ifcGuidToNode` so a viewer
+can join selection events back to IFC metadata without a sidecar file.
+
 `BIMAnalysis` is immutable and contains:
 
 - the source filename and detected IFC schema;
@@ -174,6 +200,10 @@ src/structura/
     ├── exceptions.py      # geometry and mesh domain errors
     ├── exporter.py        # extracted-geometry JSON serialization
     ├── extractor.py       # IfcOpenShell tessellation and transformations
+    ├── glb_builder.py     # aligned glTF buffers, nodes, materials, and metadata
+    ├── glb_engine.py      # IFC-to-GLB orchestration
+    ├── glb_exporter.py    # validation and atomic binary persistence
+    ├── glb_models.py      # immutable GLB artifact reports
     ├── mesh_analyzer.py   # vectorized metrics and topology algorithms
     ├── mesh_engine.py     # IFC mesh-report orchestration and aggregation
     ├── mesh_exporter.py   # mesh quality JSON serialization
@@ -185,6 +215,7 @@ tests/
 ├── test_cli.py
 ├── test_engine.py
 ├── test_geometry_engine.py
+├── test_glb_export.py
 ├── test_mesh_analyzer.py
 └── test_mesh_engine.py
 ```
@@ -236,6 +267,39 @@ reproducible; operating-system load and CPU power management can still affect ti
 The same command also analyzes 1,000 disconnected synthetic triangles by default to track topology
 scaling; use `--fragment-count` to select another deterministic component count.
 
+Run the end-to-end GLB benchmark against the pinned reference model:
+
+```bash
+python scripts/benchmark_glb.py \
+  tests/fixtures/external/Building-Architecture.ifc \
+  --warmup 2 \
+  --iterations 10
+```
+
+This includes IFC validation, tessellation, coordinate conversion, flat-normal generation,
+material partitioning, glTF validation, an in-memory parser round-trip, and atomic disk output.
+It reports artifact size, cold and warm latency, and triangle throughput.
+
+## GLB coordinate, identity, and material contract
+
+The source geometry is extracted in SI metres in the IFC world frame, which is right-handed and
+Z-up. The exporter recentres all positions at the model's world-axis-aligned bounding-box centre
+`o`, then applies the proper rotation `(x, y, z) → (x, z, -y)` for glTF's right-handed Y-up frame.
+Its determinant is `+1`, so triangle winding is preserved. The exact origin and 3×3 rotation matrix
+are stored on the root node in `extras.structura`; an IFC point can be reconstructed from a glTF
+position `q` with `p = Rᵀq + o`. Recentering limits float32 precision loss for georeferenced models.
+If float32 conversion would collapse a triangle or create a non-finite coordinate, export fails
+explicitly rather than emitting invalid normals or silently repairing the mesh.
+
+Element nodes are sorted by IFC `GlobalId`; each stores the STEP entity ID, concrete IFC class,
+name, predefined type, and storey reference. Elements without a storey are explicitly marked
+unassigned rather than attached to a fabricated floor. Surface-style diffuse color and
+transparency are converted to non-metallic PBR materials. An incomplete style falls back to an
+explicitly marked unstyled renderer material while preserving a `materialIssue` diagnostic on the
+element node. Textures, procedural styles, and full IFC specular semantics are not converted yet.
+The complete contract is documented in
+[`docs/architecture/coordinate-and-identity-contract.md`](docs/architecture/coordinate-and-identity-contract.md).
+
 ## Mesh mathematics and reliability policy
 
 For a triangle with vertices `a`, `b`, and `c`, area is
@@ -275,5 +339,9 @@ result is not a substitute for a full solid-validity kernel. Building-code compl
 assignments, and semantic quantity validation remain outside the current scope. Tessellation is
 currently single-process and returns complete in-memory arrays and JSON, so very large federated
 models may require a future streaming pipeline.
-Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, GLB export, frontend
-rendering, computer vision, and AI models are outside the current scope.
+Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, frontend rendering,
+computer vision, and AI models are outside the current scope. GLB export is in-memory and uses
+triangle-corner expansion for deterministic flat normals, so artifacts are larger than optimized
+or compressed meshes. Draco/meshopt compression, texture export, instancing, levels of detail, and
+geodetic CRS transformation are not implemented. Models whose global span is too large for their
+smallest triangle at float32 precision are rejected and require future spatial tiling.
