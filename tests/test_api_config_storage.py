@@ -1,5 +1,6 @@
 """Unit tests for API configuration and safe artifact storage."""
 
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -157,3 +158,13 @@ def test_storage_rejects_symbolic_link_staging_directory(tmp_path: Path) -> None
         )
 
     assert list(outside.iterdir()) == []
+
+
+def test_storage_initialization_is_concurrency_safe(tmp_path: Path) -> None:
+    """Concurrent first use cannot fail while creating the shared staging directory."""
+    storage = ArtifactStorage(tmp_path / "artifacts")
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(lambda _index: storage.ensure_ready(), range(16)))
+
+    assert (storage.root / ".staging").is_dir()

@@ -1,8 +1,11 @@
 """Tests for the STRUCTURA AI command-line interface."""
 
+import hashlib
 import json
+import zipfile
 from pathlib import Path
 
+from PIL import Image
 from pytest import CaptureFixture
 
 from structura.cli import main
@@ -151,3 +154,72 @@ def test_glb_export_cli_writes_binary_artifact(
     assert captured.out == ""
     assert "GLB written" in captured.err
     assert output_path.read_bytes()[:4] == b"glTF"
+
+
+def test_dataset_prepare_cli_writes_reproducible_report(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+) -> None:
+    """The dataset command prepares a verified local archive without network access."""
+    source = tmp_path / "source"
+    (source / "images").mkdir(parents=True)
+    (source / "masks").mkdir()
+    Image.new("L", (3, 2), 80).save(source / "images" / "sample.png")
+    Image.new("L", (3, 2), 255).save(source / "masks" / "sample.png")
+    archive_path = tmp_path / "dataset.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.write(source / "images" / "sample.png", "images/sample.png")
+        archive.write(source / "masks" / "sample.png", "masks/sample.png")
+    payload = archive_path.read_bytes()
+    catalog = {
+        "schema_version": 1,
+        "dataset_id": "cli-fixture",
+        "snapshot": "v1",
+        "title": "CLI fixture",
+        "version": 1,
+        "doi": "10.0000/cli.v1",
+        "landing_page": "https://example.test/cli",
+        "license": {
+            "name": "CC BY 4.0",
+            "url": "https://creativecommons.org/licenses/by/4.0/",
+        },
+        "creators": ["STRUCTURA AI tests"],
+        "archive": {
+            "filename": "dataset.zip",
+            "url": "https://example.test/dataset.zip",
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "size_bytes": len(payload),
+            "media_type": "application/zip",
+            "format": "zip",
+        },
+        "layout": {
+            "image_patterns": ["images/*.png"],
+            "mask_patterns": ["masks/*.png"],
+            "pairing": "stem",
+        },
+        "expected_sample_count": 1,
+    }
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+    workspace = tmp_path / "workspace"
+
+    exit_code = main(
+        [
+            "dataset",
+            "prepare",
+            str(catalog_path),
+            "--workspace",
+            str(workspace),
+            "--archive",
+            str(archive_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == ""
+    assert "Dataset report written" in captured.err
+    assert (
+        json.loads((workspace / "dataset-report.json").read_text())["statistics"]["sample_count"]
+        == 1
+    )

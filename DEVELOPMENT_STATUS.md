@@ -14,12 +14,15 @@ Last updated: 2026-11-30
   [#29](https://github.com/erwan75019/structura-ai/pull/29) squash-merged as `1a7fb58`
 - Issue #5 — FastAPI backend; PR
   [#30](https://github.com/erwan75019/structura-ai/pull/30) squash-merged as `866aecd`
+- Issue #6 — Interactive 3D BIM viewer; PR
+  [#31](https://github.com/erwan75019/structura-ai/pull/31) squash-merged as `a102592`
 
 ## Current issue
 
-- Issue #6 — Interactive 3D BIM viewer
-- Branch: `feature/interactive-bim-viewer`
-- State: implementation and local verification complete; pull request pending
+- Issue #8 — Construction Dataset Pipeline
+- Branch: `feature/construction-dataset-pipeline`
+- State: implementation, real-dataset verification, and all local quality gates complete; pull
+  request pending
 
 ## Verification
 
@@ -64,10 +67,22 @@ Last updated: 2026-11-30
   contract checker passed
 - Full backward-compatibility verification after issue #6: 147 Python tests passed against
   PostgreSQL 17.12 with 95.37% project coverage; Ruff lint and format checks passed
+- Issue #8 source verification: Mendeley Data DOI `10.17632/jwsn7tfbrp.1`, CC BY 4.0, archive
+  745,914,150 bytes, and observed SHA-256 exactly matched the publisher value
+  `1b8458ab6f84dc5086e9af8579e2cabccd3d209df97b46622096a4c105d5a6b2`
+- Issue #8 dataset verification: 458 RGB images and 458 same-size masks decoded; 458 unique image
+  groups, no exact duplicates, 338/65/55 train/validation/test samples, and manifest SHA-256
+  `69dacdf357523e168076faa477ab3dcbcf886fb6d5613d72fba8b1a392f7d05e`
+- Issue #8 preparation benchmark: 29.00 seconds from a clean workspace and 22.33 seconds for an
+  immediate verified repeat on macOS 15.7.3 arm64, Apple M4, Python 3.11.6, and Pillow 12.3.0
+- Issue #8 full Python verification: 195 tests passed against PostgreSQL 17.12 with 95.74% project
+  coverage; the run also exposed and fixed a first-use API staging-directory concurrency race
+- Issue #8 cross-stack regression: Ruff lint/format, frontend ESLint, strict TypeScript, 40 Vitest
+  tests with existing coverage gates, production Next.js build, and 5 Chromium tests passed
 
 ## Model metrics
 
-- No machine-learning models have been implemented or evaluated.
+- No machine-learning models have been implemented, trained, or evaluated.
 - No training or inference metrics are currently claimed.
 
 ## Known limitations
@@ -85,14 +100,19 @@ Last updated: 2026-11-30
   background jobs, cancellation across processes, and retry orchestration remain future work.
 - The viewer loads complete GLB artifacts in browser memory and does not yet implement section-cap
   geometry, face-level anomaly mapping, texture rendering, tiling, LOD, or collaborative markup.
+- The crack dataset publisher does not provide building, site, capture-session, camera, or spatial
+  neighborhood identifiers, so exact-file leakage is prevented but building-disjoint splitting
+  cannot be guaranteed; perceptual near-duplicate detection is not implemented.
+- Published masks use lossy JPEG encoding; ingestion records a fixed `>= 128` foreground threshold
+  and preserves source bytes unchanged.
 - The repository does not yet have a top-level open-source license.
 
 ## Blockers
 
-- No licensed computer-vision, point-cloud, cost, or scheduling datasets have been acquired yet.
+- No licensed point-cloud, cost, or scheduling datasets have been acquired yet.
 
 ## Exact next steps
 
-1. Commit and push issue #6.
-2. Open the issue #6 pull request, verify all remote CI jobs, and squash-merge.
-3. Start the next dependency-ready roadmap issue on a dedicated branch.
+1. Run the complete Python, frontend, Ruff, and coverage gates for issue #8.
+2. Commit, push, open the issue #8 pull request, wait for every remote check, and squash-merge.
+3. Start issue #9 only after the immutable dataset and leakage contract reaches `main`.

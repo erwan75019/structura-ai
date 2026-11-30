@@ -1,0 +1,80 @@
+{
+  "report_schema_version": 1,
+  "dataset": {
+    "schema_version": 1,
+    "dataset_id": "concrete-crack-segmentation",
+    "snapshot": "mendeley-v1",
+    "qualified_id": "concrete-crack-segmentation@mendeley-v1",
+    "title": "Concrete Crack Segmentation Dataset",
+    "version": 1,
+    "doi": "10.17632/jwsn7tfbrp.1",
+    "landing_page": "https://data.mendeley.com/datasets/jwsn7tfbrp/1",
+    "license": {
+      "name": "Creative Commons Attribution 4.0 International",
+      "url": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    "creators": [
+      "Çağlar Fırat Özgenel"
+    ],
+    "expected_sample_count": 458
+  },
+  "archive": {
+    "filename": "concreteCrackSegmentationDataset.rar",
+    "source_url": "https://data.mendeley.com/public-files/datasets/jwsn7tfbrp/files/88e685a6-e3c5-423d-845f-89e35a457867/file_downloaded",
+    "expected_sha256": "1b8458ab6f84dc5086e9af8579e2cabccd3d209df97b46622096a4c105d5a6b2",
+    "actual_sha256": "1b8458ab6f84dc5086e9af8579e2cabccd3d209df97b46622096a4c105d5a6b2",
+    "size_bytes": 745914150,
+    "media_type": "application/x-rar",
+    "format": "rar"
+  },
+  "layout": {
+    "image_patterns": [
+      "rgb/*.JPG",
+      "rgb/*.jpg"
+    ],
+    "mask_patterns": [
+      "BW/*.jpg"
+    ],
+    "pairing": "stem"
+  },
+  "decoding_contract": {
+    "image_orientation": "apply_exif_transpose",
+    "mask_mode": "grayscale_l",
+    "foreground_rule": "pixel_value_greater_than_or_equal_to_128"
+  },
+  "split_policy": {
+    "algorithm": "sha256_probability_v1",
+    "group_key": "image_sha256",
+    "seed": 20261130,
+    "ratios": {
+      "train": 0.7,
+      "validation": 0.15,
+      "test": 0.15
+    }
+  },
+  "statistics": {
+    "sample_count": 458,
+    "paired_mask_count": 458,
+    "unique_group_count": 458,
+    "duplicate_image_count": 0,
+    "total_pixels": 5500237824,
+    "foreground_pixels": 75027496,
+    "foreground_fraction": 0.013640773072142707,
+    "by_split": {
+      "train": 338,
+      "validation": 65,
+      "test": 55
+    },
+    "groups_by_split": {
+      "train": 338,
+      "validation": 65,
+      "test": 55
+    }
+  },
+  "manifest_sha256": "69dacdf357523e168076faa477ab3dcbcf886fb6d5613d72fba8b1a392f7d05e",
+  "split_manifest_sha256": {
+    "train": "78f4f495b26db62c08d4b23df2fb5868c6b44e549407d531f571aaf27c5e649a",
+    "validation": "4a1a8d62c3f87a2b8282573e22518d34d351d439c299187c7a74c565c4166be9",
+    "test": "2d62787516b713740d230bacb9e6d54d2283fc38360fb7778f8c41067d0f6ccd"
+  }
+}

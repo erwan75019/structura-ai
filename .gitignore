@@ -38,10 +38,10 @@ dist/
 *.egg
 
 # Large local datasets and generated artifacts
-data/
-datasets/
-artifacts/
-outputs/
+/data/
+/datasets/
+/artifacts/
+/outputs/
 
 # Machine-learning model weights
 *.ckpt

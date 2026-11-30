@@ -15,6 +15,7 @@ from structura.geometry import (
     MeshAnalysisEngine,
     MeshTolerance,
 )
+from structura.vision import DatasetError, DatasetPipeline, SplitPolicy
 
 
 def _positive_float(value: str) -> float:
@@ -134,6 +135,51 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="JSON indentation level from 0 to 8 (default: 2)",
     )
+    dataset_parser = subparsers.add_parser(
+        "dataset",
+        help="prepare licensed construction-image dataset snapshots",
+    )
+    dataset_subparsers = dataset_parser.add_subparsers(dest="dataset_command", required=True)
+    dataset_prepare_parser = dataset_subparsers.add_parser(
+        "prepare",
+        help="verify, extract, hash, split, and report a catalog-pinned dataset",
+    )
+    dataset_prepare_parser.add_argument("catalog", type=Path, help="versioned dataset catalog JSON")
+    dataset_prepare_parser.add_argument(
+        "--workspace",
+        type=Path,
+        required=True,
+        help="local destination for source bytes and generated manifests",
+    )
+    dataset_prepare_parser.add_argument(
+        "--archive",
+        type=Path,
+        help="optional local archive; downloads the catalog URL when omitted",
+    )
+    dataset_prepare_parser.add_argument(
+        "--train-ratio",
+        type=_positive_float,
+        default=0.7,
+        help="training group probability (default: 0.7)",
+    )
+    dataset_prepare_parser.add_argument(
+        "--validation-ratio",
+        type=_positive_float,
+        default=0.15,
+        help="validation group probability (default: 0.15)",
+    )
+    dataset_prepare_parser.add_argument(
+        "--test-ratio",
+        type=_positive_float,
+        default=0.15,
+        help="test group probability (default: 0.15)",
+    )
+    dataset_prepare_parser.add_argument(
+        "--seed",
+        type=int,
+        default=20261130,
+        help="deterministic split seed (default: 20261130)",
+    )
     return parser
 
 
@@ -142,7 +188,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
-        if args.command == "mesh":
+        if args.command == "dataset":
+            dataset_pipeline = DatasetPipeline(
+                split_policy=SplitPolicy(
+                    train=args.train_ratio,
+                    validation=args.validation_ratio,
+                    test=args.test_ratio,
+                    seed=args.seed,
+                )
+            )
+            dataset_pipeline.prepare(
+                args.catalog,
+                args.workspace,
+                archive_path=args.archive,
+            )
+            print(
+                f"Dataset report written to {args.workspace / 'dataset-report.json'}",
+                file=sys.stderr,
+            )
+        elif args.command == "mesh":
             mesh_engine = MeshAnalysisEngine(
                 tolerance=MeshTolerance(
                     absolute_m=args.absolute_tolerance,
@@ -185,7 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Analysis written to {output_path}", file=sys.stderr)
             else:
                 print(bim_engine.to_json(analysis, indent=args.indent))
-    except BIMError as error:
+    except (BIMError, DatasetError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0

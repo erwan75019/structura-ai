@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "dataset_id": "concrete-crack-segmentation",
+  "snapshot": "mendeley-v1",
+  "title": "Concrete Crack Segmentation Dataset",
+  "version": 1,
+  "doi": "10.17632/jwsn7tfbrp.1",
+  "landing_page": "https://data.mendeley.com/datasets/jwsn7tfbrp/1",
+  "license": {
+    "name": "Creative Commons Attribution 4.0 International",
+    "url": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "creators": [
+    "Çağlar Fırat Özgenel"
+  ],
+  "archive": {
+    "filename": "concreteCrackSegmentationDataset.rar",
+    "url": "https://data.mendeley.com/public-files/datasets/jwsn7tfbrp/files/88e685a6-e3c5-423d-845f-89e35a457867/file_downloaded",
+    "sha256": "1b8458ab6f84dc5086e9af8579e2cabccd3d209df97b46622096a4c105d5a6b2",
+    "size_bytes": 745914150,
+    "media_type": "application/x-rar",
+    "format": "rar"
+  },
+  "layout": {
+    "image_patterns": [
+      "rgb/*.JPG",
+      "rgb/*.jpg"
+    ],
+    "mask_patterns": [
+      "BW/*.jpg"
+    ],
+    "pairing": "stem"
+  },
+  "expected_sample_count": 458
+}
