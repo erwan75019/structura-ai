@@ -21,6 +21,16 @@ __pycache__/
 coverage.xml
 htmlcov/
 
+# Next.js and frontend tooling
+frontend/node_modules/
+frontend/.next/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+*.tsbuildinfo
+frontend/.env.local
+frontend/.env.*.local
+
 # Build and packaging output
 build/
 dist/

@@ -1,0 +1,53 @@
+{
+  "contract": "../viewer-design-contract.md",
+  "targetViewports": [
+    "1440x900",
+    "390x844"
+  ],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Keyboard-operable IFC tree, labeled controls, semantic regions, visible focus treatment, reduced-motion support, and text alternatives were inspected in Chromium."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Playwright verifies no horizontal document overflow at 390x844; navigator and evidence panels become dismissible drawers while the WebGL viewport remains dominant."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "A delayed reference-report request displays the stable Preparing federated model state before the GLB is indexed."
+    },
+    "empty": {
+      "status": "not-applicable",
+      "reason": "The viewer always opens the pinned buildingSMART reference model when no revision UUID is provided. Empty element filters have their own explicit message."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "The revision E2E route displays a bounded Model unavailable state with Retry and Open reference actions and without upstream address disclosure."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Unit coverage verifies that GLB geometry remains usable and a visible warning is shown when mesh-quality evidence fails independently."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "The buildingSMART GLB renders seven indexed IFC elements and preserves selection, GlobalId, topology, surface and reliable volume evidence."
+    },
+    "permission": {
+      "status": "not-applicable",
+      "reason": "Authentication and role-based authorization are explicitly outside the current API and viewer phase."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1440x900",
+      "artifact": "viewer-desktop-dark.png",
+      "observation": "Desktop industrial inspection workspace with dominant 3D model, storey/index rail, selected IFC element and mesh evidence inspector."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "viewer-mobile-dark.png",
+      "observation": "Mobile evidence drawer preserves GlobalId and physical/topology inspection without horizontal page overflow."
+    }
+  ]
+}

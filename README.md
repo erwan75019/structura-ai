@@ -3,10 +3,10 @@
 STRUCTURA AI is an open-source foundation for intelligent building digital twins. Its Python
 engines validate IFC-SPF files, extract BIM metadata and spatial relationships, tessellate building
 geometry, analyze triangular-mesh quality, calculate model statistics, and export deterministic
-JSON reports and binary glTF artifacts.
+JSON reports and binary glTF artifacts. A responsive engineering viewer connects those artifacts
+to IFC identity and mesh-quality evidence in an interactive 3D workspace.
 
-The current scope is intentionally limited to BIM ingestion and analysis. It contains no frontend,
-computer-vision pipeline, or deep-learning model.
+The current scope contains no computer-vision pipeline or deep-learning model.
 
 ## Features
 
@@ -41,12 +41,17 @@ computer-vision pipeline, or deep-learning model.
 - Versioned FastAPI REST service for projects, bounded IFC uploads, model revisions, geometry,
   mesh-quality reports, GLB generation, and durable analysis history
 - Strict OpenAPI contracts, request identifiers, structured errors, and streaming upload limits
+- Next.js, strict TypeScript, React Three Fiber, and Three.js interactive BIM viewer
+- Orbit/pan/zoom, IFC selection, storey isolation, transparency, section planes, and exploded view
+- Surface, reliable-volume, and mesh-anomaly visualization linked by IFC `GlobalId`
+- Responsive evidence inspector, dark/light themes, and explicit loading, partial, and error states
 
 ## Requirements
 
 - Python 3.11 or newer
 - macOS Apple Silicon, Linux, or another platform supported by the pinned IfcOpenShell release
 - PostgreSQL 17 for persistence and persistence integration tests
+- Node.js 20.9 or newer and npm 10 or newer for the web viewer
 
 ## Installation
 
@@ -103,6 +108,37 @@ Interactive OpenAPI documentation is available at `/docs`; the machine-readable 
 content-addressed keys. The service has no authentication in this phase and must not be exposed to
 an untrusted network. The complete endpoint, error, upload, and lifecycle contract is documented in
 [`docs/api.md`](docs/api.md).
+
+## Interactive BIM viewer
+
+Install and start the frontend from a second terminal:
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+Open `http://127.0.0.1:3000`. With no query parameter, the viewer opens a reproducible GLB and mesh
+report generated from the pinned buildingSMART `Building-Architecture.ifc` reference. To inspect a
+persisted API revision, paste its UUID into the header or open:
+
+```text
+http://127.0.0.1:3000/?revision=REVISION_UUID
+```
+
+`STRUCTURA_API_URL` defaults to `http://127.0.0.1:8000/api/v1`. The Next.js server exposes only
+three revision-scoped adapters for metadata, GLB, and mesh quality; it does not enable wildcard
+CORS or act as a general-purpose proxy. FastAPI and PostgreSQL must be running for revision UUIDs,
+while the attributed reference model works offline.
+
+Viewer controls support orbit, pan, zoom, keyboard-selectable IFC elements, storey visibility,
+opacity, section planes, exploded geometry, and material/surface/volume/quality modes. Physical
+volume is displayed only when the mesh engine marks it reliable. The design contract, content
+states, and evidence are documented in
+[`docs/viewer-design-contract.md`](docs/viewer-design-contract.md) and
+[`docs/evidence/viewer-evidence.json`](docs/evidence/viewer-evidence.json).
 
 ## Command-line usage
 
@@ -305,6 +341,11 @@ src/structura/
     ├── schemas.py         # validated inputs and immutable snapshots
     └── store.py           # transaction and concurrency boundaries
 migrations/               # immutable Alembic schema revisions
+frontend/
+├── public/models/         # reproducible buildingSMART-derived GLB and mesh evidence
+├── src/app/               # Next.js shell and bounded API adapters
+├── src/features/viewer/   # state, scene index, controls, navigator, and inspector
+└── tests/e2e/             # real Chromium/WebGL desktop and mobile acceptance tests
 tests/
 ├── conftest.py         # schema-valid IFC generation with IfcOpenShell
 ├── fixtures/external/  # attributed buildingSMART reference model
@@ -326,11 +367,21 @@ Run all quality gates locally:
 ruff check .
 ruff format --check .
 pytest
+cd frontend
+npm ci
+npm run lint
+npm run typecheck
+npm run test:coverage
+npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Pytest enforces a minimum project coverage of 95%. GitHub Actions runs the same Ruff and Pytest
-checks on pushes and pull requests. Persistence and REST API acceptance use PostgreSQL rather than
-SQLite.
+Pytest enforces a minimum Python project coverage of 95%. Vitest enforces 95% statements, lines,
+and functions plus 85% branches for its measured frontend modules; the WebGL scene is covered by
+Chromium acceptance tests. GitHub Actions runs Ruff, Pytest, frontend quality/build, Playwright,
+and Khronos GLB validation on pushes and pull requests. Persistence and REST API acceptance use
+PostgreSQL rather than SQLite.
 
 Start a disposable test database and run every gate with:
 
@@ -472,9 +523,13 @@ result is not a substitute for a full solid-validity kernel. Building-code compl
 assignments, and semantic quantity validation remain outside the current scope. Tessellation is
 currently single-process and returns complete in-memory arrays and JSON, so very large federated
 models may require a future streaming pipeline.
-Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, frontend rendering,
-computer vision, and AI models are outside the current scope. GLB export is in-memory and uses
+Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, computer vision, and
+AI models are outside the current scope. GLB export is in-memory and uses
 triangle-corner expansion for deterministic flat normals, so artifacts are larger than optimized
 or compressed meshes. Draco/meshopt compression, texture export, instancing, levels of detail, and
 geodetic CRS transformation are not implemented. Models whose global span is too large for their
 smallest triangle at float32 precision are rejected and require future spatial tiling.
+The viewer currently loads a complete GLB in browser memory and does not implement cut-surface
+caps, texture rendering, face-level anomaly mapping, large-model streaming, occlusion culling,
+levels of detail, or collaborative annotations. Its measurements are engineering diagnostics, not
+certified structural-safety or regulatory-compliance results.
