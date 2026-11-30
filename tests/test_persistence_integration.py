@@ -40,23 +40,6 @@ from structura.persistence.models import (
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture
-def persistence_engine(postgres_test_url: str) -> Engine:
-    """Return a clean engine backed by the migrated test database."""
-    engine = create_engine(postgres_test_url, pool_pre_ping=True)
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "TRUNCATE TABLE analysis_artifacts, analysis_runs, element_metadata, "
-                "model_revisions, projects CASCADE"
-            )
-        )
-    try:
-        yield engine
-    finally:
-        engine.dispose()
-
-
 def _revision(
     *,
     digest_character: str = "a",

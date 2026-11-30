@@ -127,7 +127,16 @@ class PersistenceStore:
             raise PersistenceError("Could not list projects") from error
 
     def add_revision(self, project_id: UUID, data: RevisionInput) -> RevisionSnapshot:
-        """Atomically append a numbered revision and its IFC metadata."""
+        """Atomically append or return an idempotent revision."""
+        revision, _ = self.add_revision_with_status(project_id, data)
+        return revision
+
+    def add_revision_with_status(
+        self,
+        project_id: UUID,
+        data: RevisionInput,
+    ) -> tuple[RevisionSnapshot, bool]:
+        """Append a revision and report whether this transaction created it."""
         try:
             with self._sessions.begin() as session:
                 project = session.scalar(
@@ -153,7 +162,7 @@ class PersistenceStore:
                         raise PersistenceConflictError(
                             "Existing content hash has different revision metadata"
                         )
-                    return _revision_snapshot(existing)
+                    return _revision_snapshot(existing), False
 
                 current_number = session.scalar(
                     select(func.max(ModelRevisionRecord.revision_number)).where(
@@ -186,7 +195,7 @@ class PersistenceStore:
                     for element in data.elements
                 ]
                 session.flush()
-                return _revision_snapshot(revision)
+                return _revision_snapshot(revision), True
         except IntegrityError as error:
             raise PersistenceConflictError(
                 "Revision source, storage key, or IFC identities already exist"
@@ -348,6 +357,69 @@ class PersistenceStore:
             raise PersistenceConflictError("Analysis run violates a database constraint") from error
         except SQLAlchemyError as error:
             raise PersistenceError("Could not create analysis run") from error
+
+    def record_bim_ingestion_analysis(
+        self,
+        revision_id: UUID,
+        data: AnalysisRunInput,
+        *,
+        summary: dict[str, Any],
+    ) -> AnalysisRunSnapshot:
+        """Record one successful BIM ingestion run per versioned source analysis.
+
+        Locking the revision serializes concurrent retries. An identical successful
+        run is returned instead of creating duplicate ingestion history.
+        """
+        if data.analysis_type != AnalysisType.BIM:
+            raise ValueError("data.analysis_type must be bim")
+        _validate_json_object(summary, "summary")
+        try:
+            with self._sessions.begin() as session:
+                revision = session.scalar(
+                    select(ModelRevisionRecord)
+                    .where(ModelRevisionRecord.id == revision_id)
+                    .with_for_update()
+                )
+                if revision is None:
+                    raise RevisionNotFoundError(f"Revision {revision_id} does not exist")
+
+                existing = session.scalar(
+                    select(AnalysisRunRecord)
+                    .options(selectinload(AnalysisRunRecord.artifacts))
+                    .where(
+                        AnalysisRunRecord.revision_id == revision_id,
+                        AnalysisRunRecord.analysis_type == AnalysisType.BIM.value,
+                        AnalysisRunRecord.status == AnalysisStatus.SUCCEEDED.value,
+                        AnalysisRunRecord.engine_version == data.engine_version,
+                        AnalysisRunRecord.output_schema_version == data.output_schema_version,
+                        AnalysisRunRecord.parameters == dict(data.parameters),
+                    )
+                    .order_by(AnalysisRunRecord.created_at, AnalysisRunRecord.id)
+                    .limit(1)
+                )
+                if existing is not None:
+                    return _analysis_snapshot(existing)
+
+                completed_at = session.scalar(select(func.now()))
+                run = AnalysisRunRecord(
+                    revision_id=revision_id,
+                    analysis_type=AnalysisType.BIM.value,
+                    status=AnalysisStatus.SUCCEEDED.value,
+                    engine_version=data.engine_version,
+                    output_schema_version=data.output_schema_version,
+                    parameters=dict(data.parameters),
+                    summary=dict(summary),
+                    started_at=completed_at,
+                    finished_at=completed_at,
+                )
+                run.artifacts = []
+                session.add(run)
+                session.flush()
+                return _analysis_snapshot(run)
+        except IntegrityError as error:
+            raise PersistenceConflictError("BIM analysis violates a database constraint") from error
+        except SQLAlchemyError as error:
+            raise PersistenceError("Could not record BIM ingestion analysis") from error
 
     def start_analysis_run(self, run_id: UUID) -> AnalysisRunSnapshot:
         """Transition a pending analysis to running using database time."""
