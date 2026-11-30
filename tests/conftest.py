@@ -1,11 +1,18 @@
 """Shared pytest fixtures for BIM engine tests."""
 
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.api
 import numpy as np
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy.engine import make_url
+
+from structura.persistence import DatabaseSettings
 
 
 @pytest.fixture
@@ -210,3 +217,30 @@ def external_ifc_path() -> Path:
     if not path.is_file():
         raise FileNotFoundError(f"External IFC fixture is missing: {path}")
     return path
+
+
+@pytest.fixture(scope="session")
+def postgres_test_url() -> Iterator[str]:
+    """Migrate and expose an explicitly dedicated PostgreSQL test database."""
+    url = os.environ.get("STRUCTURA_TEST_DATABASE_URL", "").strip()
+    if not url:
+        pytest.skip("STRUCTURA_TEST_DATABASE_URL is not configured")
+
+    settings = DatabaseSettings(url=url)
+    database_name = make_url(settings.url).database or ""
+    if not database_name.endswith("_test"):
+        pytest.fail("PostgreSQL integration tests require a database ending in '_test'")
+
+    previous_url = os.environ.get("STRUCTURA_DATABASE_URL")
+    os.environ["STRUCTURA_DATABASE_URL"] = url
+    alembic_config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    command.downgrade(alembic_config, "base")
+    command.upgrade(alembic_config, "head")
+    try:
+        yield url
+    finally:
+        command.downgrade(alembic_config, "base")
+        if previous_url is None:
+            os.environ.pop("STRUCTURA_DATABASE_URL", None)
+        else:
+            os.environ["STRUCTURA_DATABASE_URL"] = previous_url

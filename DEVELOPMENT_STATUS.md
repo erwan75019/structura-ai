@@ -1,6 +1,6 @@
 # STRUCTURA AI Development Status
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## Completed issues
 
@@ -8,12 +8,14 @@ Last updated: 2026-11-29
 - Issue #2 — IFC geometry extraction
 - Issue #3 — 3D mesh processing; PR
   [#27](https://github.com/erwan75019/structura-ai/pull/27) squash-merged as `0a29c93`
+- Issue #4 — GLB export engine; PR
+  [#28](https://github.com/erwan75019/structura-ai/pull/28) squash-merged as `e32d293`
 
 ## Current issue
 
-- Issue #4 — GLB export engine
-- Branch: `feature/glb-export`
-- State: implementation, documentation, tests, and benchmark verified locally; pull request pending
+- Issue #7 — PostgreSQL database
+- Branch: `feature/postgresql-persistence`
+- State: implementation complete; final adversarial review found no merge blocker
 
 ## Verification
 
@@ -35,6 +37,16 @@ Last updated: 2026-11-29
   triangle-corner vertices, and 4 PBR materials
 - Official Khronos glTF Validator 2.0.0-dev.3.10: 0 errors, 0 warnings, 0 infos, and 0 hints
   for the buildingSMART reference artifact
+- Issue #4 remote CI at PR #28: Ruff, Pytest, and Khronos GLB validation all passed on both
+  push and pull-request workflows
+- Issue #7 full verification: 119 tests passed against PostgreSQL 17.12 with 95.23% project
+  coverage; migrations, constraints, BIM round-trip, idempotent ingestion, bounded queries,
+  restricted deletion, analysis history/artifact lineage, concurrent revision allocation, and all
+  previous engines passed
+- Alembic upgrade/check/downgrade: no schema drift detected
+- PostgreSQL 17.12 benchmark at 1,000 elements per revision: 85.92 ms median committed write
+  (11,638.76 elements/s) and 8.27 ms median complete read (120,906.19 elements/s), using 10
+  measured iterations after 2 warm-ups on macOS 15.7.3 arm64 with Python 3.11.6
 
 ## Model metrics
 
@@ -47,7 +59,11 @@ Last updated: 2026-11-29
 - IFC processing is single-process and in-memory.
 - GLB export expands triangle corners for flat normals and does not yet implement texture export,
   mesh compression, instancing, levels of detail, or geodetic CRS transformations.
-- API, persistence, frontend, computer vision, and scan-to-BIM are not implemented.
+- API, frontend, computer vision, and scan-to-BIM are not implemented.
+- IFC/GLB artifacts remain external to PostgreSQL; object-storage promotion and cleanup will be
+  implemented with secure ingestion rather than inside database transactions.
+- Persistence is synchronous; the future asynchronous API must invoke it through synchronous
+  dependencies, a thread pool, or background workers rather than directly on the event loop.
 - The repository does not yet have a top-level open-source license.
 
 ## Blockers
@@ -56,7 +72,6 @@ Last updated: 2026-11-29
 
 ## Exact next steps
 
-1. Commit and push issue #4, open its pull request, verify CI, and squash-merge.
-2. Define artifact-lineage, API-schema, and secure-ingestion contracts.
-3. Implement issue #7 persistence foundations before the stateful issue #5 API.
-4. Implement issue #5 FastAPI backend, then issue #6 interactive 3D BIM viewer.
+1. Commit, push, open the issue #7 pull request, verify remote CI, and squash-merge.
+2. Implement issue #5 secure FastAPI ingestion and asynchronous analysis endpoints.
+3. Implement issue #6 interactive 3D BIM viewer against real exported GLB artifacts.

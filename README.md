@@ -34,11 +34,16 @@ computer-vision pipeline, or deep-learning model.
 - Precision-conscious IFC Z-up to glTF Y-up conversion with recorded world-origin metadata
 - UTF-8 JSON output through both a Python API and a command-line interface
 - Explicit domain errors for loading, validation, extraction, and export failures
+- PostgreSQL persistence for projects, immutable IFC revisions, source lineage, normalized
+  element/storey metadata, and versioned analysis history
+- Durable analysis lifecycle states and content-addressed result-artifact lineage
+- Alembic migrations, revision-scoped integrity constraints, and concurrency-safe revision numbers
 
 ## Requirements
 
 - Python 3.11 or newer
 - macOS Apple Silicon, Linux, or another platform supported by the pinned IfcOpenShell release
+- PostgreSQL 17 for persistence and persistence integration tests
 
 ## Installation
 
@@ -175,6 +180,39 @@ The report records artifact size, export counts, the IFC world origin, and the d
 mapping. The GLB repeats that mapping under top-level `extras.structura.ifcGuidToNode` so a viewer
 can join selection events back to IFC metadata without a sidecar file.
 
+Persistence API:
+
+```python
+from structura.persistence import (
+    AnalysisRunInput,
+    AnalysisType,
+    DatabaseSettings,
+    PersistenceStore,
+    ProjectInput,
+)
+
+settings = DatabaseSettings.from_environment()
+with PersistenceStore(settings) as store:
+    project = store.create_project(ProjectInput(name="Office renovation"))
+    # revision = store.add_revision(project.id, revision_input)
+    # run = store.create_analysis_run(
+    #     revision.id,
+    #     AnalysisRunInput(AnalysisType.MESH, "0.1.0", "1"),
+    # )
+```
+
+`RevisionInput.from_analysis()` maps an existing immutable `BIMAnalysis` to revision-scoped
+element metadata while preserving IFC `GlobalId`, STEP ID, type, name, and storey association.
+The caller supplies a SHA-256 digest, byte size, and deployment-independent storage key; source
+IFC and generated artifacts are intentionally stored outside PostgreSQL.
+Repeated ingestion of an identical project-scoped source hash returns the existing revision;
+conflicting metadata for that hash is rejected. List operations use bounded cursor pages, while
+full revision reads intentionally load and verify all of that revision's element rows.
+
+Analysis records progress through `pending`, `running`, and a terminal `succeeded`, `failed`, or
+`cancelled` state. Successful runs may attach external artifact keys, SHA-256 hashes, media types,
+and byte sizes without storing large binaries in PostgreSQL.
+
 `BIMAnalysis` is immutable and contains:
 
 - the source filename and detected IFC schema;
@@ -195,7 +233,7 @@ src/structura/
     ├── extractor.py    # IFC entity and storey extraction
     ├── loader.py       # file loading and validation
     └── models.py       # immutable result models
-└── geometry/
+├── geometry/
     ├── engine.py          # extraction orchestration, units, and statistics
     ├── exceptions.py      # geometry and mesh domain errors
     ├── exporter.py        # extracted-geometry JSON serialization
@@ -209,6 +247,13 @@ src/structura/
     ├── mesh_exporter.py   # mesh quality JSON serialization
     ├── mesh_models.py     # immutable quality reports and tolerance policy
     └── models.py          # extracted meshes, issues, and statistics
+└── persistence/
+    ├── config.py          # validated environment configuration and engine factory
+    ├── errors.py          # persistence boundary errors
+    ├── models.py          # SQLAlchemy relational mappings
+    ├── schemas.py         # validated inputs and immutable snapshots
+    └── store.py           # transaction and concurrency boundaries
+migrations/               # immutable Alembic schema revisions
 tests/
 ├── conftest.py         # schema-valid IFC generation with IfcOpenShell
 ├── fixtures/external/  # attributed buildingSMART reference model
@@ -217,7 +262,9 @@ tests/
 ├── test_geometry_engine.py
 ├── test_glb_export.py
 ├── test_mesh_analyzer.py
-└── test_mesh_engine.py
+├── test_mesh_engine.py
+├── test_persistence_integration.py
+└── test_persistence_schemas.py
 ```
 
 ## Development
@@ -231,7 +278,23 @@ pytest
 ```
 
 Pytest enforces a minimum project coverage of 95%. GitHub Actions runs the same Ruff and Pytest
-checks on pushes and pull requests.
+checks on pushes and pull requests. Persistence acceptance uses PostgreSQL rather than SQLite.
+
+Start a disposable test database and run every gate with:
+
+```bash
+docker compose --profile test up -d postgres-test
+export STRUCTURA_TEST_DATABASE_URL='postgresql+psycopg://structura:structura_test_only@127.0.0.1:55432/structura_test'
+ruff check .
+ruff format --check .
+pytest
+docker compose --profile test down
+```
+
+The test harness will only migrate a database whose name ends in `_test`. Production connection
+URLs are supplied exclusively through `STRUCTURA_DATABASE_URL`. Migration commands, relational
+constraints, deletion behavior, and operational assumptions are documented in
+[`docs/architecture/persistence.md`](docs/architecture/persistence.md).
 
 The geometry tests include generated metre and millimetre models with translated and rotated
 placements. They also exercise the official buildingSMART `Building-Architecture.ifc` reference
@@ -279,6 +342,24 @@ python scripts/benchmark_glb.py \
 This includes IFC validation, tessellation, coordinate conversion, flat-normal generation,
 material partitioning, glTF validation, an in-memory parser round-trip, and atomic disk output.
 It reports artifact size, cold and warm latency, and triangle throughput.
+
+After migrating a non-production PostgreSQL database, benchmark committed revision ingestion and
+complete metadata reads with:
+
+```bash
+export STRUCTURA_DATABASE_URL='postgresql+psycopg://.../structura_benchmark'
+python scripts/benchmark_persistence.py \
+  --element-count 1000 \
+  --warmup 2 \
+  --iterations 10 \
+  --allow-database structura_benchmark
+```
+
+The deterministic workload stores one `IfcBuildingStorey` and the requested number of normalized
+elements per revision, verifies every read, reports min/median/p95/max latency and element
+throughput, then deletes only its own benchmark project. It measures SQLAlchemy mapping,
+transactions, PostgreSQL constraints, inserts, commits, and complete metadata loading; it does not
+include IFC parsing or external artifact I/O.
 
 ## GLB coordinate, identity, and material contract
 
