@@ -10,12 +10,14 @@ Last updated: 2026-11-30
   [#27](https://github.com/erwan75019/structura-ai/pull/27) squash-merged as `0a29c93`
 - Issue #4 — GLB export engine; PR
   [#28](https://github.com/erwan75019/structura-ai/pull/28) squash-merged as `e32d293`
+- Issue #7 — PostgreSQL database and analysis history; PR
+  [#29](https://github.com/erwan75019/structura-ai/pull/29) squash-merged as `1a7fb58`
 
 ## Current issue
 
-- Issue #7 — PostgreSQL database
-- Branch: `feature/postgresql-persistence`
-- State: implementation complete; final adversarial review found no merge blocker
+- Issue #5 — FastAPI backend
+- Branch: `feature/fastapi-backend`
+- State: implementation and integration validation in progress
 
 ## Verification
 
@@ -47,6 +49,9 @@ Last updated: 2026-11-30
 - PostgreSQL 17.12 benchmark at 1,000 elements per revision: 85.92 ms median committed write
   (11,638.76 elements/s) and 8.27 ms median complete read (120,906.19 elements/s), using 10
   measured iterations after 2 warm-ups on macOS 15.7.3 arm64 with Python 3.11.6
+- Issue #5 current verification: 147 tests passed against PostgreSQL 17.12 with 95.37% project
+  coverage; upload limits, staging cleanup, idempotent ingestion, OpenAPI, structured errors,
+  geometry, mesh, GLB, and analysis history passed
 
 ## Model metrics
 
@@ -59,11 +64,13 @@ Last updated: 2026-11-30
 - IFC processing is single-process and in-memory.
 - GLB export expands triangle corners for flat normals and does not yet implement texture export,
   mesh compression, instancing, levels of detail, or geodetic CRS transformations.
-- API, frontend, computer vision, and scan-to-BIM are not implemented.
+- API authentication, authorization, rate limiting, background jobs, and distributed object
+  storage are not implemented; the development API must remain on a trusted loopback interface.
+- Frontend, computer vision, and scan-to-BIM are not implemented.
 - IFC/GLB artifacts remain external to PostgreSQL; object-storage promotion and cleanup will be
   implemented with secure ingestion rather than inside database transactions.
-- Persistence is synchronous; the future asynchronous API must invoke it through synchronous
-  dependencies, a thread pool, or background workers rather than directly on the event loop.
+- Persistence and IfcOpenShell processing use synchronous FastAPI worker threads; durable
+  background jobs, cancellation across processes, and retry orchestration remain future work.
 - The repository does not yet have a top-level open-source license.
 
 ## Blockers
@@ -72,6 +79,6 @@ Last updated: 2026-11-30
 
 ## Exact next steps
 
-1. Commit, push, open the issue #7 pull request, verify remote CI, and squash-merge.
-2. Implement issue #5 secure FastAPI ingestion and asynchronous analysis endpoints.
+1. Complete issue #5 documentation, adversarial review, and final quality gates.
+2. Commit, push, open the issue #5 pull request, verify remote CI, and squash-merge.
 3. Implement issue #6 interactive 3D BIM viewer against real exported GLB artifacts.

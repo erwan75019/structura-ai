@@ -38,6 +38,9 @@ computer-vision pipeline, or deep-learning model.
   element/storey metadata, and versioned analysis history
 - Durable analysis lifecycle states and content-addressed result-artifact lineage
 - Alembic migrations, revision-scoped integrity constraints, and concurrency-safe revision numbers
+- Versioned FastAPI REST service for projects, bounded IFC uploads, model revisions, geometry,
+  mesh-quality reports, GLB generation, and durable analysis history
+- Strict OpenAPI contracts, request identifiers, structured errors, and streaming upload limits
 
 ## Requirements
 
@@ -61,6 +64,45 @@ The `dev` extra installs Pytest, coverage support, and Ruff. Runtime installatio
 ```bash
 python -m pip install .
 ```
+
+## REST API
+
+Start PostgreSQL, apply migrations, and launch the development service:
+
+```bash
+docker compose up -d postgres
+export STRUCTURA_DATABASE_URL='postgresql+psycopg://structura:structura_dev_only@127.0.0.1:5432/structura'
+export STRUCTURA_STORAGE_ROOT='artifacts'
+alembic upgrade head
+uvicorn structura.api:app --host 127.0.0.1 --port 8000
+```
+
+Create a project and upload an uncompressed IFC-SPF revision:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/api/v1/projects \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Office renovation"}'
+
+curl -sS -X POST http://127.0.0.1:8000/api/v1/projects/PROJECT_UUID/revisions \
+  -F 'file=@path/to/model.ifc;type=application/ifc'
+```
+
+Generate analyses from the returned revision UUID:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/api/v1/revisions/REVISION_UUID/geometry
+curl -sS -X POST http://127.0.0.1:8000/api/v1/revisions/REVISION_UUID/mesh-quality
+curl -sS -X POST http://127.0.0.1:8000/api/v1/revisions/REVISION_UUID/glb \
+  --output build/model.glb
+```
+
+Interactive OpenAPI documentation is available at `/docs`; the machine-readable contract is at
+`/openapi.json`. The default decoded IFC limit is 100 MiB and can be changed with
+`STRUCTURA_MAX_UPLOAD_BYTES`. Artifacts are stored below `STRUCTURA_STORAGE_ROOT` using portable,
+content-addressed keys. The service has no authentication in this phase and must not be exposed to
+an untrusted network. The complete endpoint, error, upload, and lifecycle contract is documented in
+[`docs/api.md`](docs/api.md).
 
 ## Command-line usage
 
@@ -226,6 +268,15 @@ and byte sizes without storing large binaries in PostgreSQL.
 ```text
 src/structura/
 ├── cli.py
+├── api/
+    ├── app.py          # application factory, lifespan, and error boundary
+    ├── config.py       # upload and artifact-storage configuration
+    ├── dependencies.py # typed FastAPI dependencies
+    ├── middleware.py   # request IDs and raw request-size enforcement
+    ├── routes.py       # versioned REST endpoints and OpenAPI contracts
+    ├── schemas.py      # strict Pydantic request/response models
+    ├── services.py     # persistence and analysis orchestration
+    └── storage.py      # bounded staging and content-addressed artifacts
 ├── bim/
     ├── engine.py       # analysis orchestration and statistics
     ├── exceptions.py   # stable domain error hierarchy
@@ -278,7 +329,8 @@ pytest
 ```
 
 Pytest enforces a minimum project coverage of 95%. GitHub Actions runs the same Ruff and Pytest
-checks on pushes and pull requests. Persistence acceptance uses PostgreSQL rather than SQLite.
+checks on pushes and pull requests. Persistence and REST API acceptance use PostgreSQL rather than
+SQLite.
 
 Start a disposable test database and run every gate with:
 

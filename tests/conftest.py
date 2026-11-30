@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine, make_url
 
 from structura.persistence import DatabaseSettings
 
@@ -244,3 +245,20 @@ def postgres_test_url() -> Iterator[str]:
             os.environ.pop("STRUCTURA_DATABASE_URL", None)
         else:
             os.environ["STRUCTURA_DATABASE_URL"] = previous_url
+
+
+@pytest.fixture
+def persistence_engine(postgres_test_url: str) -> Iterator[Engine]:
+    """Return a clean engine backed by the migrated PostgreSQL test database."""
+    engine = create_engine(postgres_test_url, pool_pre_ping=True)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "TRUNCATE TABLE analysis_artifacts, analysis_runs, element_metadata, "
+                "model_revisions, projects CASCADE"
+            )
+        )
+    try:
+        yield engine
+    finally:
+        engine.dispose()
