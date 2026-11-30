@@ -21,9 +21,12 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
+    "alembic>=1.14,<2",
     "ifcopenshell==0.9.0.post1",
     "numpy>=1.26,<3",
+    "psycopg[binary]>=3.2,<4",
     "pygltflib==1.16.5",
+    "sqlalchemy>=2.0,<3",
 ]
 
 [project.optional-dependencies]
@@ -65,3 +68,6 @@ addopts = [
 ]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "integration: tests that require a live PostgreSQL service",
+]
