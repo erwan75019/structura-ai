@@ -6,7 +6,8 @@ geometry, analyze triangular-mesh quality, calculate model statistics, and expor
 JSON reports and binary glTF artifacts. A responsive engineering viewer connects those artifacts
 to IFC identity and mesh-quality evidence in an interactive 3D workspace.
 
-The current scope contains no computer-vision pipeline or deep-learning model.
+The current scope includes a licensed, reproducible construction-image dataset pipeline but no
+trained computer-vision or deep-learning model.
 
 ## Features
 
@@ -45,6 +46,11 @@ The current scope contains no computer-vision pipeline or deep-learning model.
 - Orbit/pan/zoom, IFC selection, storey isolation, transparency, section planes, and exploded view
 - Surface, reliable-volume, and mesh-anomaly visualization linked by IFC `GlobalId`
 - Responsive evidence inspector, dark/light themes, and explicit loading, partial, and error states
+- Versioned construction-image source catalogs with pinned licenses, URLs, sizes, and SHA-256 hashes
+- Safe ZIP/RAR ingestion, image/mask validation, EXIF-aware dimensions, and deterministic JSONL
+  manifests
+- Content-grouped train/validation/test splits that keep exact duplicates and future derivatives of
+  each source image in a single partition
 
 ## Requirements
 
@@ -52,6 +58,7 @@ The current scope contains no computer-vision pipeline or deep-learning model.
 - macOS Apple Silicon, Linux, or another platform supported by the pinned IfcOpenShell release
 - PostgreSQL 17 for persistence and persistence integration tests
 - Node.js 20.9 or newer and npm 10 or newer for the web viewer
+- `bsdtar` from libarchive when preparing the pinned Mendeley RAR dataset
 
 ## Installation
 
@@ -140,6 +147,28 @@ states, and evidence are documented in
 [`docs/viewer-design-contract.md`](docs/viewer-design-contract.md) and
 [`docs/evidence/viewer-evidence.json`](docs/evidence/viewer-evidence.json).
 
+## Construction-image dataset
+
+The first pinned source is Mendeley Data's CC BY 4.0 Concrete Crack Segmentation Dataset v1: 458
+high-resolution RGB photographs with paired binary masks. Its source archive, license, DOI, byte
+size, SHA-256, layout, decoding contract, verified counts, and known leakage limitations are
+documented in
+[`docs/datasets/concrete-crack-segmentation-v1.md`](docs/datasets/concrete-crack-segmentation-v1.md).
+Large source bytes remain under the Git-ignored `datasets/` directory.
+
+Prepare the official snapshot and generate deterministic manifests:
+
+```bash
+structura dataset prepare \
+  config/datasets/concrete-crack-segmentation-v1.json \
+  --workspace datasets/concrete-crack-segmentation-v1
+```
+
+The default 70/15/15 split uses a stable seed and exact image hashes as indivisible group IDs. Any
+future patches or augmentations must inherit the parent group rather than being split independently.
+This prevents exact-file and source-image derivative leakage. The publisher does not expose building
+or capture-session IDs, so the split cannot claim building-level independence.
+
 ## Command-line usage
 
 Analyze a model and print JSON to standard output:
@@ -201,6 +230,14 @@ Export renderable IFC geometry to binary glTF:
 structura glb export path/to/model.ifc --output build/model.glb
 ```
 
+Prepare a locally downloaded licensed dataset archive without another network request:
+
+```bash
+structura dataset prepare config/datasets/concrete-crack-segmentation-v1.json \
+  --workspace datasets/concrete-crack-segmentation-v1 \
+  --archive path/to/concreteCrackSegmentationDataset.rar
+```
+
 The GLB contains one node per exported IFC element, building-storey grouping nodes, flat face
 normals, IfcOpenShell surface colors, and namespaced `extras.structura` metadata. The command
 requires a `.glb` destination and writes progress only to standard error.
@@ -257,6 +294,22 @@ node_index = report.node_by_global_id["2O2Fr$t4X7Zf8NOew3FLOH"]
 The report records artifact size, export counts, the IFC world origin, and the deterministic node
 mapping. The GLB repeats that mapping under top-level `extras.structura.ifcGuidToNode` so a viewer
 can join selection events back to IFC metadata without a sidecar file.
+
+Dataset API:
+
+```python
+from structura.vision import DatasetPipeline, SplitPolicy
+
+pipeline = DatasetPipeline(split_policy=SplitPolicy(seed=20261130))
+report = pipeline.prepare(
+    "config/datasets/concrete-crack-segmentation-v1.json",
+    "datasets/concrete-crack-segmentation-v1",
+)
+```
+
+The immutable report contains verified source evidence, sample and group counts, split counts, mask
+statistics, and hashes for the complete and per-split manifests. Reports and manifests contain only
+relative source paths; source image bytes are never embedded in JSON.
 
 Persistence API:
 
@@ -334,12 +387,20 @@ src/structura/
     ├── mesh_exporter.py   # mesh quality JSON serialization
     ├── mesh_models.py     # immutable quality reports and tolerance policy
     └── models.py          # extracted meshes, issues, and statistics
-└── persistence/
+├── persistence/
     ├── config.py          # validated environment configuration and engine factory
     ├── errors.py          # persistence boundary errors
     ├── models.py          # SQLAlchemy relational mappings
     ├── schemas.py         # validated inputs and immutable snapshots
     └── store.py           # transaction and concurrency boundaries
+└── vision/
+    ├── exceptions.py      # dataset-domain failure hierarchy
+    ├── models.py          # immutable catalog, sample, and report contracts
+    ├── pipeline.py        # pairing, decoding, hashing, manifests, and reports
+    ├── security.py        # bounded download and safe ZIP/RAR extraction
+    └── split.py           # deterministic content-group partitioning
+config/datasets/          # versioned licensed-source catalogs
+docs/datasets/            # provenance, verified reports, and limitations
 migrations/               # immutable Alembic schema revisions
 frontend/
 ├── public/models/         # reproducible buildingSMART-derived GLB and mesh evidence
@@ -356,7 +417,9 @@ tests/
 ├── test_mesh_analyzer.py
 ├── test_mesh_engine.py
 ├── test_persistence_integration.py
-└── test_persistence_schemas.py
+├── test_persistence_schemas.py
+├── test_dataset_pipeline.py
+└── test_dataset_security.py
 ```
 
 ## Development
@@ -523,8 +586,10 @@ result is not a substitute for a full solid-validity kernel. Building-code compl
 assignments, and semantic quantity validation remain outside the current scope. Tessellation is
 currently single-process and returns complete in-memory arrays and JSON, so very large federated
 models may require a future streaming pipeline.
-Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, IFCSQLITE, computer vision, and
-AI models are outside the current scope. GLB export is in-memory and uses
+Only uncompressed `.ifc` STEP files are accepted; IFCZIP, IFCXML, and IFCSQLITE are outside the
+current scope. No computer-vision or AI model is trained yet. Dataset grouping cannot enforce
+building- or session-disjoint evaluation because those identifiers are absent from the published
+source, and perceptual near-duplicate detection is not implemented. GLB export is in-memory and uses
 triangle-corner expansion for deterministic flat normals, so artifacts are larger than optimized
 or compressed meshes. Draco/meshopt compression, texture export, instancing, levels of detail, and
 geodetic CRS transformation are not implemented. Models whose global span is too large for their

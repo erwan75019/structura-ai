@@ -25,6 +25,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "ifcopenshell==0.9.0.post1",
     "numpy>=1.26,<3",
+    "pillow>=11.0,<13",
     "psycopg[binary]>=3.2,<4",
     "pygltflib==1.16.5",
     "python-multipart>=0.0.20,<1",

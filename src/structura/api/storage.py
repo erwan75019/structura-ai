@@ -61,7 +61,10 @@ class ArtifactStorage:
         try:
             staging_status = os.lstat(self._staging_root)
         except FileNotFoundError:
-            self._staging_root.mkdir(mode=0o700)
+            # Another request may create the directory after lstat(). `exist_ok`
+            # closes that benign race; the lstat checks below still reject a file
+            # or symbolic link installed at the path.
+            self._staging_root.mkdir(mode=0o700, exist_ok=True)
             staging_status = os.lstat(self._staging_root)
         if stat.S_ISLNK(staging_status.st_mode) or not stat.S_ISDIR(staging_status.st_mode):
             raise APIConfigurationError("Artifact staging path must be a real directory")
