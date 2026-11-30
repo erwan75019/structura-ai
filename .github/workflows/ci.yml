@@ -72,6 +72,69 @@ jobs:
       - name: Run test suite
         run: pytest
 
+  frontend-quality:
+    name: Frontend quality and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Run ESLint
+        run: npm run lint
+      - name: Verify strict TypeScript
+        run: npm run typecheck
+      - name: Run unit tests and coverage gates
+        run: npm run test:coverage
+      - name: Build production viewer
+        run: npm run build
+
+  viewer-e2e:
+    name: Chromium BIM viewer
+    needs: frontend-quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Install Chromium runtime
+        run: npx playwright install --with-deps chromium
+      - name: Build production viewer
+        run: npm run build
+      - name: Run real WebGL acceptance tests
+        run: npm run test:e2e
+      - name: Upload Playwright diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-diagnostics
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   glb-validation:
     name: Khronos GLB validation
     runs-on: ubuntu-latest

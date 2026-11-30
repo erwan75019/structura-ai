@@ -12,12 +12,14 @@ Last updated: 2026-11-30
   [#28](https://github.com/erwan75019/structura-ai/pull/28) squash-merged as `e32d293`
 - Issue #7 — PostgreSQL database and analysis history; PR
   [#29](https://github.com/erwan75019/structura-ai/pull/29) squash-merged as `1a7fb58`
+- Issue #5 — FastAPI backend; PR
+  [#30](https://github.com/erwan75019/structura-ai/pull/30) squash-merged as `866aecd`
 
 ## Current issue
 
-- Issue #5 — FastAPI backend
-- Branch: `feature/fastapi-backend`
-- State: implementation and integration validation in progress
+- Issue #6 — Interactive 3D BIM viewer
+- Branch: `feature/interactive-bim-viewer`
+- State: implementation and local verification complete; pull request pending
 
 ## Verification
 
@@ -52,6 +54,16 @@ Last updated: 2026-11-30
 - Issue #5 current verification: 147 tests passed against PostgreSQL 17.12 with 95.37% project
   coverage; upload limits, staging cleanup, idempotent ingestion, OpenAPI, structured errors,
   geometry, mesh, GLB, and analysis history passed
+- Issue #6 frontend verification: 40 Vitest tests passed with 97.47% statements, 87.70%
+  branches, 95.78% functions, and 98.94% lines; ESLint, strict TypeScript, production Next.js build,
+  and dependency-tree validation passed
+- Issue #6 browser verification: 5 Playwright tests passed in Chromium against the real
+  buildingSMART-derived GLB at 1440x900 and 390x844, including selection, IFC evidence, quality
+  visualization, storey isolation, responsive drawers, loading, and sanitized API errors
+- Issue #6 visual evidence: desktop and mobile captures inspected; the local design-evidence
+  contract checker passed
+- Full backward-compatibility verification after issue #6: 147 Python tests passed against
+  PostgreSQL 17.12 with 95.37% project coverage; Ruff lint and format checks passed
 
 ## Model metrics
 
@@ -66,11 +78,13 @@ Last updated: 2026-11-30
   mesh compression, instancing, levels of detail, or geodetic CRS transformations.
 - API authentication, authorization, rate limiting, background jobs, and distributed object
   storage are not implemented; the development API must remain on a trusted loopback interface.
-- Frontend, computer vision, and scan-to-BIM are not implemented.
+- Computer vision and scan-to-BIM are not implemented.
 - IFC/GLB artifacts remain external to PostgreSQL; object-storage promotion and cleanup will be
   implemented with secure ingestion rather than inside database transactions.
 - Persistence and IfcOpenShell processing use synchronous FastAPI worker threads; durable
   background jobs, cancellation across processes, and retry orchestration remain future work.
+- The viewer loads complete GLB artifacts in browser memory and does not yet implement section-cap
+  geometry, face-level anomaly mapping, texture rendering, tiling, LOD, or collaborative markup.
 - The repository does not yet have a top-level open-source license.
 
 ## Blockers
@@ -79,6 +93,6 @@ Last updated: 2026-11-30
 
 ## Exact next steps
 
-1. Complete issue #5 documentation, adversarial review, and final quality gates.
-2. Commit, push, open the issue #5 pull request, verify remote CI, and squash-merge.
-3. Implement issue #6 interactive 3D BIM viewer against real exported GLB artifacts.
+1. Commit and push issue #6.
+2. Open the issue #6 pull request, verify all remote CI jobs, and squash-merge.
+3. Start the next dependency-ready roadmap issue on a dedicated branch.
