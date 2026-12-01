@@ -1,7 +1,11 @@
-"""Domain exceptions for construction-image dataset processing."""
+"""Domain exceptions for construction-image processing."""
 
 
-class DatasetError(Exception):
+class VisionError(Exception):
+    """Base class for expected computer-vision failures."""
+
+
+class DatasetError(VisionError):
     """Base class for expected dataset pipeline failures."""
 
 
@@ -19,3 +23,7 @@ class DatasetSecurityError(DatasetError):
 
 class DatasetExtractionError(DatasetError):
     """Raised when a verified archive cannot be extracted."""
+
+
+class ClassificationError(VisionError):
+    """Raised when crack classification inputs or artifacts are invalid."""

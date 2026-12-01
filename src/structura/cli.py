@@ -15,7 +15,16 @@ from structura.geometry import (
     MeshAnalysisEngine,
     MeshTolerance,
 )
-from structura.vision import DatasetError, DatasetPipeline, SplitPolicy
+from structura.vision import DatasetPipeline, SplitPolicy
+from structura.vision.exceptions import VisionError
+
+
+def _positive_int(value: str) -> int:
+    """Parse a strictly positive CLI integer."""
+    parsed = int(value)
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("value must be greater than zero")
+    return parsed
 
 
 def _positive_float(value: str) -> float:
@@ -180,6 +189,42 @@ def build_parser() -> argparse.ArgumentParser:
         default=20261130,
         help="deterministic split seed (default: 20261130)",
     )
+    vision_parser = subparsers.add_parser(
+        "vision",
+        help="train and evaluate construction-image baselines",
+    )
+    vision_subparsers = vision_parser.add_subparsers(dest="vision_command", required=True)
+    classifier_parser = vision_subparsers.add_parser(
+        "classifier",
+        help="patch-level crack classifier operations",
+    )
+    classifier_subparsers = classifier_parser.add_subparsers(
+        dest="classifier_command", required=True
+    )
+    classifier_train_parser = classifier_subparsers.add_parser(
+        "train",
+        help="derive leakage-safe patches and compare handcrafted and CNN baselines",
+    )
+    classifier_train_parser.add_argument(
+        "workspace", type=Path, help="prepared dataset workspace from 'dataset prepare'"
+    )
+    classifier_train_parser.add_argument(
+        "--output", type=Path, required=True, help="directory for model and evaluation artifacts"
+    )
+    classifier_train_parser.add_argument("--patch-size", type=_positive_int, default=256)
+    classifier_train_parser.add_argument("--input-size", type=_positive_int, default=96)
+    classifier_train_parser.add_argument("--min-foreground-pixels", type=_positive_int, default=64)
+    classifier_train_parser.add_argument(
+        "--training-samples-per-class", type=_positive_int, default=4
+    )
+    classifier_train_parser.add_argument("--epochs", type=_positive_int, default=12)
+    classifier_train_parser.add_argument("--batch-size", type=_positive_int, default=64)
+    classifier_train_parser.add_argument("--learning-rate", type=_positive_float, default=1.0e-3)
+    classifier_train_parser.add_argument("--weight-decay", type=_non_negative_float, default=1.0e-4)
+    classifier_train_parser.add_argument("--seed", type=int, default=20261130)
+    classifier_train_parser.add_argument(
+        "--device", choices=("auto", "cpu", "mps", "cuda"), default="auto"
+    )
     return parser
 
 
@@ -188,7 +233,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
-        if args.command == "dataset":
+        if args.command == "vision":
+            from structura.vision.classifier import CrackClassificationEngine
+            from structura.vision.cnn import TrainingConfig
+            from structura.vision.patches import PatchConfig
+
+            run = CrackClassificationEngine().run(
+                args.workspace,
+                args.output,
+                patch_config=PatchConfig(
+                    patch_size=args.patch_size,
+                    output_size=args.input_size,
+                    min_foreground_pixels=args.min_foreground_pixels,
+                    training_samples_per_class=args.training_samples_per_class,
+                    seed=args.seed,
+                ),
+                training_config=TrainingConfig(
+                    epochs=args.epochs,
+                    batch_size=args.batch_size,
+                    learning_rate=args.learning_rate,
+                    weight_decay=args.weight_decay,
+                    seed=args.seed,
+                    device=args.device,
+                ),
+            )
+            print(f"Classifier report written to {run.report_path}", file=sys.stderr)
+        elif args.command == "dataset":
             dataset_pipeline = DatasetPipeline(
                 split_policy=SplitPolicy(
                     train=args.train_ratio,
@@ -249,7 +319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Analysis written to {output_path}", file=sys.stderr)
             else:
                 print(bim_engine.to_json(analysis, indent=args.indent))
-    except (BIMError, DatasetError, ValueError) as error:
+    except (BIMError, VisionError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0

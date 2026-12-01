@@ -1,6 +1,6 @@
 # STRUCTURA AI Development Status
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Completed issues
 
@@ -16,13 +16,15 @@ Last updated: 2026-11-30
   [#30](https://github.com/erwan75019/structura-ai/pull/30) squash-merged as `866aecd`
 - Issue #6 — Interactive 3D BIM viewer; PR
   [#31](https://github.com/erwan75019/structura-ai/pull/31) squash-merged as `a102592`
+- Issue #8 — Construction Dataset Pipeline; PR
+  [#32](https://github.com/erwan75019/structura-ai/pull/32) squash-merged as `5f5c413`
 
 ## Current issue
 
-- Issue #8 — Construction Dataset Pipeline
-- Branch: `feature/construction-dataset-pipeline`
-- State: implementation, real-dataset verification, and all local quality gates complete; pull
-  request pending
+- Issue #9 — Crack Detection Baseline
+- Branch: `feature/crack-detection-baseline`
+- State: implementation, real-dataset training, and all local quality gates complete; pull request
+  and remote quality gates pending
 
 ## Verification
 
@@ -79,11 +81,28 @@ Last updated: 2026-11-30
   coverage; the run also exposed and fixed a first-use API staging-directory concurrency race
 - Issue #8 cross-stack regression: Ruff lint/format, frontend ESLint, strict TypeScript, 40 Vitest
   tests with existing coverage gates, production Next.js build, and 5 Chromium tests passed
+- Issue #8 remote CI: every Python, frontend, browser, and GLB validation check passed; PR #32 was
+  squash-merged as `5f5c413`
+- Issue #9 real patch audit: 74,049 classifiable patches, 381 ambiguous patches excluded, 2,704
+  balanced selected-training patches, 10,552 natural validation patches, and 8,916 sealed test
+  patches; patch manifest SHA-256
+  `dd40246f7534242cc8edcc654cff330c57a88228936b10182bd59077bd7d2c80`
+- Issue #9 held-out results: handcrafted baseline F1 0.7517 and PR-AUC 0.8121; CNN F1 0.8644 and
+  PR-AUC 0.8934; CNN-minus-handcrafted PR-AUC delta 0.0813 with parent-group bootstrap 95%
+  interval [0.0567, 0.1037]
+- Issue #9 reference performance: 23.93 seconds patch derivation, 10.01 seconds handcrafted fit
+  and validation, 126.43 seconds CNN fit and validation, 9.60 seconds combined test inference,
+  and 193.56 seconds full run on deterministic CPU (Apple M4, Python 3.11.6, PyTorch 2.15.0)
+- Issue #9 full Python verification: 228 tests passed against PostgreSQL 17 with 95.67% project
+  coverage; Ruff lint, Ruff format, and diff-integrity checks passed; the only warning is the
+  pre-existing upstream Starlette/httpx deprecation
 
 ## Model metrics
 
-- No machine-learning models have been implemented, trained, or evaluated.
-- No training or inference metrics are currently claimed.
+- Issue #9 model metrics are real observations on the pinned, sealed patch test set and are
+  documented in `docs/models/crack-classifier-baseline-v1.md` with the complete protocol.
+- No segmentation, external-domain generalization, calibrated severity, or deployment-safety
+  metrics are claimed.
 
 ## Known limitations
 
@@ -93,7 +112,7 @@ Last updated: 2026-11-30
   mesh compression, instancing, levels of detail, or geodetic CRS transformations.
 - API authentication, authorization, rate limiting, background jobs, and distributed object
   storage are not implemented; the development API must remain on a trusted loopback interface.
-- Computer vision and scan-to-BIM are not implemented.
+- Crack segmentation, scan-to-BIM, and production image inference are not implemented.
 - IFC/GLB artifacts remain external to PostgreSQL; object-storage promotion and cleanup will be
   implemented with secure ingestion rather than inside database transactions.
 - Persistence and IfcOpenShell processing use synchronous FastAPI worker threads; durable
@@ -105,6 +124,9 @@ Last updated: 2026-11-30
   cannot be guaranteed; perceptual near-duplicate detection is not implemented.
 - Published masks use lossy JPEG encoding; ingestion records a fixed `>= 128` foreground threshold
   and preserves source bytes unchanged.
+- The crack classifier is a patch-level in-domain benchmark. All source photos contain cracks, and
+  the publisher provides no building/session IDs; source-photo binary accuracy and building-level
+  generalization are therefore not claimed.
 - The repository does not yet have a top-level open-source license.
 
 ## Blockers
@@ -113,6 +135,5 @@ Last updated: 2026-11-30
 
 ## Exact next steps
 
-1. Run the complete Python, frontend, Ruff, and coverage gates for issue #8.
-2. Commit, push, open the issue #8 pull request, wait for every remote check, and squash-merge.
-3. Start issue #9 only after the immutable dataset and leakage contract reaches `main`.
+1. Commit, push, open the issue #9 pull request, wait for every remote check, and squash-merge.
+2. Begin issue #10 segmentation only after the classifier protocol reaches `main`.
