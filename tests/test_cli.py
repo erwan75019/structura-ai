@@ -4,11 +4,13 @@ import hashlib
 import json
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image
-from pytest import CaptureFixture
+from pytest import CaptureFixture, MonkeyPatch
 
 from structura.cli import main
+from structura.vision.exceptions import ClassificationError
 
 
 def test_cli_prints_analysis_to_stdout(
@@ -223,3 +225,95 @@ def test_dataset_prepare_cli_writes_reproducible_report(
         json.loads((workspace / "dataset-report.json").read_text())["statistics"]["sample_count"]
         == 1
     )
+
+
+def test_classifier_cli_passes_typed_reproducible_configuration(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """The nested vision command forwards explicit patch and training contracts."""
+    captured_call: dict[str, object] = {}
+
+    def fake_run(
+        _self: object,
+        workspace: Path,
+        output: Path,
+        *,
+        patch_config: object,
+        training_config: object,
+    ) -> SimpleNamespace:
+        captured_call.update(
+            workspace=workspace,
+            output=output,
+            patch_config=patch_config,
+            training_config=training_config,
+        )
+        return SimpleNamespace(report_path=output / "classifier-report.json")
+
+    monkeypatch.setattr("structura.vision.classifier.CrackClassificationEngine.run", fake_run)
+    exit_code = main(
+        [
+            "vision",
+            "classifier",
+            "train",
+            str(tmp_path / "dataset"),
+            "--output",
+            str(tmp_path / "run"),
+            "--patch-size",
+            "32",
+            "--input-size",
+            "16",
+            "--min-foreground-pixels",
+            "8",
+            "--training-samples-per-class",
+            "2",
+            "--epochs",
+            "3",
+            "--batch-size",
+            "4",
+            "--device",
+            "cpu",
+            "--seed",
+            "17",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    patch_config = captured_call["patch_config"]
+    training_config = captured_call["training_config"]
+    assert exit_code == 0
+    assert captured.out == ""
+    assert "Classifier report written" in captured.err
+    assert patch_config.patch_size == 32
+    assert patch_config.seed == 17
+    assert training_config.epochs == 3
+    assert training_config.device == "cpu"
+
+
+def test_classifier_cli_reports_domain_failure_without_traceback(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Expected training failures use the shared CLI error boundary."""
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise ClassificationError("invalid patch population")
+
+    monkeypatch.setattr("structura.vision.classifier.CrackClassificationEngine.run", fail)
+    exit_code = main(
+        [
+            "vision",
+            "classifier",
+            "train",
+            str(tmp_path / "dataset"),
+            "--output",
+            str(tmp_path / "run"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ""
+    assert captured.err == "Error: invalid patch population\n"

@@ -62,7 +62,9 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install development dependencies
-        run: python -m pip install -e ".[dev]"
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e ".[dev,ml]"
       - name: Verify migration cycle and model parity
         run: |
           alembic upgrade head

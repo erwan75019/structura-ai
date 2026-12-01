@@ -6,8 +6,8 @@ geometry, analyze triangular-mesh quality, calculate model statistics, and expor
 JSON reports and binary glTF artifacts. A responsive engineering viewer connects those artifacts
 to IFC identity and mesh-quality evidence in an interactive 3D workspace.
 
-The current scope includes a licensed, reproducible construction-image dataset pipeline but no
-trained computer-vision or deep-learning model.
+The current scope includes a licensed, reproducible construction-image dataset pipeline and
+scientifically evaluated patch-level crack-classification baselines.
 
 ## Features
 
@@ -51,6 +51,12 @@ trained computer-vision or deep-learning model.
   manifests
 - Content-grouped train/validation/test splits that keep exact duplicates and future derivatives of
   each source image in a single partition
+- Deterministic 256 × 256 crack-patch manifests with parent-group inheritance and tri-state labels
+- A twelve-feature classical NumPy/logistic baseline and a compact 23,649-parameter PyTorch CNN
+- Validation-only threshold and checkpoint selection, sealed test evaluation, confusion matrices,
+  PR-AUC, learning curves, error records, and parent-group bootstrap comparison
+- CPU/CUDA/MPS device selection, deterministic reference training, secure weight-only checkpoint
+  loading, artifact hashes, and measured inference latency
 
 ## Requirements
 
@@ -59,6 +65,7 @@ trained computer-vision or deep-learning model.
 - PostgreSQL 17 for persistence and persistence integration tests
 - Node.js 20.9 or newer and npm 10 or newer for the web viewer
 - `bsdtar` from libarchive when preparing the pinned Mendeley RAR dataset
+- PyTorch 2.6 or newer from the optional `ml` extra when training vision models
 
 ## Installation
 
@@ -75,6 +82,12 @@ The `dev` extra installs Pytest, coverage support, and Ruff. Runtime installatio
 
 ```bash
 python -m pip install .
+```
+
+Install the optional PyTorch baseline stack with:
+
+```bash
+python -m pip install -e ".[dev,ml]"
 ```
 
 ## REST API
@@ -169,6 +182,24 @@ future patches or augmentations must inherit the parent group rather than being 
 This prevents exact-file and source-image derivative leakage. The publisher does not expose building
 or capture-session IDs, so the split cannot claim building-level independence.
 
+Train and evaluate the reproducible crack-classification baselines:
+
+```bash
+structura vision classifier train \
+  datasets/prepared/concrete-crack-segmentation-v1 \
+  --output datasets/runs/crack-baseline \
+  --epochs 12 \
+  --batch-size 64 \
+  --device cpu
+```
+
+The task classifies deterministic patch images because every source photograph contains annotated
+crack pixels. On the pinned 8,916-patch test population, the handcrafted baseline reached F1 0.7517
+and PR-AUC 0.8121; the CNN reached F1 0.8644 and PR-AUC 0.8934. The complete label contract,
+learning curve, confusion matrices, group-bootstrap comparison, performance measurements, artifact
+hashes, and limitations are documented in
+[`docs/models/crack-classifier-baseline-v1.md`](docs/models/crack-classifier-baseline-v1.md).
+
 ## Command-line usage
 
 Analyze a model and print JSON to standard output:
@@ -236,6 +267,14 @@ Prepare a locally downloaded licensed dataset archive without another network re
 structura dataset prepare config/datasets/concrete-crack-segmentation-v1.json \
   --workspace datasets/concrete-crack-segmentation-v1 \
   --archive path/to/concreteCrackSegmentationDataset.rar
+```
+
+Run the classifier with automatic CUDA/MPS/CPU device selection:
+
+```bash
+structura vision classifier train datasets/prepared/concrete-crack-segmentation-v1 \
+  --output datasets/runs/crack-baseline \
+  --device auto
 ```
 
 The GLB contains one node per exported IFC element, building-storey grouping nodes, flat face
@@ -310,6 +349,23 @@ report = pipeline.prepare(
 The immutable report contains verified source evidence, sample and group counts, split counts, mask
 statistics, and hashes for the complete and per-split manifests. Reports and manifests contain only
 relative source paths; source image bytes are never embedded in JSON.
+
+Classifier API:
+
+```python
+from structura.vision.classifier import CrackClassificationEngine
+from structura.vision.cnn import TrainingConfig
+
+run = CrackClassificationEngine().run(
+    "datasets/prepared/concrete-crack-segmentation-v1",
+    "datasets/runs/crack-baseline",
+    training_config=TrainingConfig(device="cpu", seed=20261130),
+)
+```
+
+The generated report binds the source and patch manifests, preprocessing contract, model artifacts,
+hyperparameters, environment, validation history, sealed test metrics, errors, and performance by
+SHA-256. Large derived manifests and weights are intentionally not committed.
 
 Persistence API:
 
@@ -394,8 +450,12 @@ src/structura/
     ├── schemas.py         # validated inputs and immutable snapshots
     └── store.py           # transaction and concurrency boundaries
 └── vision/
-    ├── exceptions.py      # dataset-domain failure hierarchy
+    ├── classification.py  # NumPy features, logistic baseline, and binary metrics
+    ├── classifier.py      # two-model training and sealed evaluation orchestration
+    ├── cnn.py             # deterministic compact PyTorch model and safe checkpoints
+    ├── exceptions.py      # dataset and classification failure hierarchy
     ├── models.py          # immutable catalog, sample, and report contracts
+    ├── patches.py         # grouped patch derivation and deterministic image loading
     ├── pipeline.py        # pairing, decoding, hashing, manifests, and reports
     ├── security.py        # bounded download and safe ZIP/RAR extraction
     └── split.py           # deterministic content-group partitioning
